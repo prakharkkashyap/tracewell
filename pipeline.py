@@ -1,0 +1,113 @@
+"""Minute buckets, idempotent ingestion and causal candidate ranking."""
+import json
+import random
+import re
+import sqlite3
+from statistics import median
+
+# A caller inherits failures from these downstream services.
+GRAPH = {"gateway": ["checkout", "search"], "checkout": ["payments", "inventory"],
+         "search": ["inventory"], "inventory": [], "payments": []}
+BOOKS = {
+    "payments": ("issuer timeout", "Compare issuer latency by route before retrying any charge."),
+    "inventory": ("pool exhausted", "Check pool wait time and active connections by database shard."),
+    "search": ("index stale", "Compare index checkpoints against the ingestion watermark."),
+    "checkout": ("cart conflict", "Inspect cart revision conflicts by application version."),
+    "gateway": ("route rejected", "Compare rejected routes against the last configuration diff."),
+}
+
+
+def connect(path=":memory:"):
+    db = sqlite3.connect(path)
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS metrics(
+        service TEXT, minute INTEGER, requests INTEGER, errors INTEGER, signal TEXT,
+        PRIMARY KEY(service,minute));
+    CREATE TABLE IF NOT EXISTS rejects(raw TEXT, reason TEXT, UNIQUE(raw,reason));
+    CREATE VIRTUAL TABLE IF NOT EXISTS books USING fts5(service, signal, instruction);
+    """)
+    with db:
+        if not db.execute("SELECT count(*) FROM books").fetchone()[0]:
+            db.executemany("INSERT INTO books VALUES(?,?,?)",
+                           [(s, *book) for s, book in BOOKS.items()])
+    return db
+
+
+def distance(start, target):
+    queue = [(start, 0)]
+    seen = set()
+    for node, depth in queue:
+        if node == target:
+            return depth
+        if node not in seen:
+            seen.add(node)
+            queue.extend((child, depth + 1) for child in GRAPH[node])
+    return None
+
+
+def replay(fault="payments", seed=7):
+    rng = random.Random(seed)
+    for t in range(60):
+        for service in GRAPH:
+            hops = distance(service, fault)
+            active = hops is not None and t >= 45 + hops
+            n = rng.randint(800, 1300)
+            rate = rng.uniform(.003, .011) + (.18 * .65 ** hops if active else 0)
+            signal = (BOOKS[service][0] if hops == 0 else "dependency failure") if active else ""
+            yield json.dumps(dict(service=service, minute=t, requests=n,
+                                  errors=round(rate*n), signal=signal))
+
+
+def ingest(db, lines):
+    counts = dict(inserted=0, duplicates=0, rejected=0)
+    with db:
+        for raw in lines:
+            try:
+                row = json.loads(raw)
+                if not isinstance(row, dict) or set(row) != set("service minute requests errors signal".split()):
+                    raise ValueError("schema")
+                s, t, n, e, msg = (row[k] for k in "service minute requests errors signal".split())
+                if not isinstance(s, str) or s not in GRAPH or not isinstance(msg, str) or len(msg)>120:
+                    raise ValueError("service or signal")
+                if not all(type(x) is int for x in (t,n,e)) or not (0<=t<10**9 and 0<=e<=n<=10**9 and n):
+                    raise ValueError("invalid counters")
+                prior = db.execute("SELECT requests,errors,signal FROM metrics WHERE service=? AND minute=?",
+                                   (s,t)).fetchone()
+                if prior and prior != (n,e,msg):
+                    raise ValueError("conflicting replay")
+                if not prior:
+                    db.execute("INSERT INTO metrics VALUES(?,?,?,?,?)", (s,t,n,e,msg))
+                counts["duplicates" if prior else "inserted"] += 1
+            except ValueError as exc:
+                db.execute("INSERT OR IGNORE INTO rejects VALUES(?,?)", (raw,str(exc)))
+                counts["rejected"] += 1
+    return counts
+
+
+def investigate(db, end=59):
+    alerts, series, missing = [], {}, []
+    for service in GRAPH:
+        rows = db.execute("""SELECT minute,100.0*errors/requests,signal FROM metrics
+            WHERE service=? AND minute BETWEEN ? AND ? ORDER BY minute""",
+                          (service,end-59,end)).fetchall()
+        if len(rows) != 60:
+            missing.append(service)
+            continue
+        rates = series[service] = [round(r, 2) for _,r,_ in rows]
+        base = median(rates[:40])
+        mad = median(abs(x-base) for x in rates[:40])
+        threshold = base + max(2, 6*1.4826*mad)
+        onset = next((i for i in range(40,58) if min(rates[i:i+3]) > threshold), None)
+        if onset is None:
+            continue
+        terms = re.findall(r"[a-z]+", rows[onset][2].lower())[:8]
+        query = " OR ".join(f'"{word}"' for word in [service, *terms])
+        book = db.execute("""SELECT instruction FROM books WHERE books MATCH ?
+                            ORDER BY bm25(books,4,2,1) LIMIT 1""", (query,)).fetchone()
+        alerts.append(dict(service=service, onset=rows[onset][0], baseline=round(base,2),
+                           peak=max(rates[onset:]), signal=rows[onset][2], check=book[0]))
+    for a in alerts:
+        a["explains"] = [b["service"] for b in alerts if b["onset"] > a["onset"]
+                         and distance(b["service"], a["service"]) == b["onset"] - a["onset"]]
+    alerts.sort(key=lambda a: (-len(a["explains"]), a["onset"], -a["peak"]))
+    return dict(alerts=alerts, series=series, missing=missing, end=end)

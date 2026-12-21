@@ -1,0 +1,95 @@
+# Tracewell
+
+**When three services fail in three minutes, which one should you investigate first?**
+
+Tracewell replays an outage across five services, ranks possible origins using timing and dependency paths, and retrieves a check for each suspect. A chat model can turn the evidence into an incident brief with links back to the measurements.
+
+## Run the lab
+
+Use Python 3.9+ with SQLite FTS5. No packages or keys are required for the offline demo.
+
+```sh
+git clone https://github.com/prakharkkashyap/tracewell.git
+cd tracewell
+python3 app.py
+```
+
+Open [localhost:8765](http://localhost:8765). Start with **payments**. Watch the error rate rise at minute 45, then checkout at 46 and gateway at 47. Click a service citation to inspect its signal and recommended check. Switch to **inventory** for a branching failure, then **healthy** for a control.
+
+```mermaid
+flowchart LR
+  A[JSONL or replay] --> B[Transactional ingestion]
+  B --> C[(SQLite metrics)]
+  B --> D[(Rejected rows)]
+  C --> E[Median and MAD detector]
+  E --> F[Graph ranking]
+  F --> G[FTS5 runbook search]
+  G --> H[Chat model or rules]
+  H --> I[Citation validation and dashboard]
+```
+
+## Enable model questions
+
+Point the server at a trusted chat-completions endpoint with JSON response support. For example, with a compatible local server and model already running:
+
+```sh
+TRACE_URL=http://127.0.0.1:11434/v1/chat/completions TRACE_MODEL=qwen2.5:7b python3 app.py
+```
+
+For authenticated endpoints, supply TRACE_KEY through the environment. The server sends the question, alert summaries, signal text and retrieved checks on each investigation with alerts. Redact sensitive signals before loading data. The model cannot run SQL or take remediation actions.
+
+Try asking “Which observations would contradict the payments hypothesis?” The UI labels the response mode. Missing configuration, timeouts, malformed JSON or unknown service references fall back to a fixed summary. Citation validation checks membership only. Review generated claims against the measurements.
+
+## Bring your own minute buckets
+
+```sh
+python3 app.py --generate inventory > incident.jsonl
+python3 app.py --db lab.db --load < incident.jsonl
+python3 app.py --db lab.db --load < incident.jsonl
+python3 app.py --db lab.db
+```
+
+Choose **warehouse**. The second load reports 300 duplicates. Each line is one aggregate:
+
+```json
+{"service":"payments","minute":45,"requests":1000,"errors":180,"signal":"issuer timeout"}
+```
+
+Use consecutive integer minutes, positive request counts and errors between zero and requests. The first valid row per service and minute wins. Conflicts and malformed rows go to the rejects table. Use separate databases for different incidents. The latest minute anchors a 60-minute window. Services with gaps are excluded and listed in the UI.
+
+```sh
+curl http://127.0.0.1:8765/api/investigate -H 'Content-Type: application/json' -d '{"scenario":"inventory","question":"What should I check first?"}'
+```
+
+## How the ranking works
+
+The first 40 buckets establish a median error rate. An alert requires three consecutive buckets above the median by more than six scaled median absolute deviations, with a floor of two percentage points. The first of the three marks onset.
+
+For each suspect, breadth-first search counts affected callers whose onset delay equals their shortest dependency distance in minutes. More matches win, followed by earlier onset and higher post-onset peak. FTS5 ranks runbooks by service and signal terms using weighted BM25.
+
+## Reproduce the evaluation
+
+```sh
+python3 -m unittest discover -v
+python3 benchmark.py
+```
+
+Twenty seeds × five injected faults, plus 20 controls. The harness shuffles input, adds isolated spikes, amplifies caller errors and sometimes injects an unrelated earlier alert.
+
+| Ranking method | Correct first suspect / 100 |
+|---|---:|
+| Highest post-onset peak | 10 |
+| Earliest onset | 50 |
+| Dependency distance and timing | 90 |
+
+No sustained alerts fired on the 20 controls. These are synthetic ranking results. The generator shares the ranker's one-minute-per-hop assumption. A leaf with no affected callers can lose to an earlier unrelated alert. Variable delays, missing edges and real telemetry need separate evaluation. The tests mock the model endpoint and do not measure language quality.
+
+## Code guide
+
+- [pipeline.py](pipeline.py) contains the topology, simulator, storage, detector and retrieval.
+- [analyst.py](analyst.py) handles prompts, structured responses and fallback.
+- [app.py](app.py) serves the local API and provides the ingestion CLI.
+- [index.html](index.html) renders synchronized SVG traces and expandable evidence.
+- [benchmark.py](benchmark.py) and [test_system.py](test_system.py) exercise the ranking and data contracts.
+
+Designed for a single local operator. Keep the development server on loopback. The service graph and five seed runbooks are intentionally small and fixed.
