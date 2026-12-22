@@ -28,6 +28,12 @@ flowchart LR
   H --> I[Citation validation and dashboard]
 ```
 
+## Where do the numbers come from?
+
+Open **Where does this data come from?** below the service map. Telemetry means measurements of running software. Tracewell simulates those measurements in Python for the built-in scenarios. In the payments example, 157 of 845 requests fail at minute 45, giving an error rate of 18.58%. The peak in the headline can occur later.
+
+The API returns a `source` of `simulation` or `warehouse`. Imported records can themselves be synthetic. The `sample` shows the leading suspect at alert onset, or the latest minute of the first complete service when no alert fires. It is null when every service has missing data.
+
 ## Enable model questions
 
 Point the server at a trusted chat-completions endpoint with JSON response support. For example, with a compatible local server and model already running:

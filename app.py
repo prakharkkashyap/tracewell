@@ -19,7 +19,8 @@ def run(scenario, question, path=None):
     try:
         end = db.execute("SELECT max(minute) FROM metrics").fetchone()[0]
         report = investigate(db, end if end is not None else 59)
-        return dict(**report, brief=explain(report, question))
+        return dict(**report, source="warehouse" if scenario == "warehouse" else "simulation",
+                    brief=explain(report, question))
     finally:
         db.close()
 

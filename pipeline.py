@@ -86,14 +86,16 @@ def ingest(db, lines):
 
 def investigate(db, end=59):
     alerts, series, missing = [], {}, []
+    windows = {}
     for service in GRAPH:
-        rows = db.execute("""SELECT minute,100.0*errors/requests,signal FROM metrics
+        rows = db.execute("""SELECT minute,100.0*errors/requests,signal,requests,errors FROM metrics
             WHERE service=? AND minute BETWEEN ? AND ? ORDER BY minute""",
                           (service,end-59,end)).fetchall()
         if len(rows) != 60:
             missing.append(service)
             continue
-        rates = series[service] = [round(r, 2) for _,r,_ in rows]
+        windows[service] = rows
+        rates = series[service] = [round(row[1], 2) for row in rows]
         base = median(rates[:40])
         mad = median(abs(x-base) for x in rates[:40])
         threshold = base + max(2, 6*1.4826*mad)
@@ -110,4 +112,13 @@ def investigate(db, end=59):
         a["explains"] = [b["service"] for b in alerts if b["onset"] > a["onset"]
                          and distance(b["service"], a["service"]) == b["onset"] - a["onset"]]
     alerts.sort(key=lambda a: (-len(a["explains"]), a["onset"], -a["peak"]))
-    return dict(alerts=alerts, series=series, missing=missing, end=end)
+    # Use the same rows as the chart, even if more data arrives during analysis.
+    sample = None
+    if windows:
+        service = alerts[0]["service"] if alerts else next(iter(windows))
+        minute = alerts[0]["onset"] if alerts else end
+        index = minute - (end - 59)
+        _, _, _, requests, errors = windows[service][index]
+        sample = dict(service=service, minute=minute, requests=requests,
+                      errors=errors, rate=series[service][index])
+    return dict(alerts=alerts, series=series, missing=missing, end=end, sample=sample)

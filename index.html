@@ -54,6 +54,8 @@ summary{padding:22px 0;display:flex;align-items:center;gap:24px;cursor:pointer;o
 summary::-webkit-details-marker{display:none}
 summary:after{content:'+';margin-left:auto;font-size:24px}
 details[open] summary:after{content:'−'}
+details#telemetry p{padding-bottom:16px}
+details#telemetry p:last-child{font-weight:600;padding-bottom:26px}
 details p{white-space:pre-line;padding-bottom:26px}
 #warning:not(:empty){padding-top:18px}
 @media(max-width:800px){
@@ -86,6 +88,12 @@ summary{gap:12px;font-size:14px}
 <figure><figcaption>Service dependencies <span id="origin"></span></figcaption>
 <svg id="map" viewBox="0 0 540 300" role="img" aria-label="Gateway calls checkout and search. Checkout calls payments and inventory. Search calls inventory."></svg></figure>
 </div>
+<details id="telemetry">
+<summary>Where does this data come from?</summary>
+<p id="provenance"></p>
+<p>Telemetry is information software records about how it runs. Here, each service counts how many requests it received and how many failed each minute.</p>
+<p id="example"></p>
+</details>
 <section id="rates">
 <div class="section-head"><h2>Error rates</h2><div class="legend"><span>Flagged</span><span>Unflagged</span></div></div>
 <div class="axis"><span>Service</span><div id="ticks"></div><span>Peak</span></div>
@@ -128,11 +136,18 @@ async function update(event){
  const r=await fetch('/api/investigate',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({scenario:source.value,question:el('input').value})})
  if(!r.ok)throw Error()
- const {alerts,series,brief,missing,end}=await r.json()
+ const {alerts,series,brief,missing,end,sample,source:kind}=await r.json()
  el('#warning').textContent=missing.length?'Incomplete windows excluded · '+missing.join(', '):''
  const first=alerts[0]
  drawMap(alerts,missing)
- el('#origin').textContent=source.value==='warehouse'?'Local warehouse':'Synthetic replay'
+ const imported=kind==='warehouse'
+ el('#origin').textContent=imported?'Imported data':'Simulated data'
+ el('#provenance').textContent=imported
+   ? 'These readings come from records loaded into your local SQLite database. They may be real or simulated.'
+   : 'A Python program generates an hour of example traffic for five services. No live systems are connected.'
+ el('#example').textContent=sample
+   ? `Minute ${sample.minute} · ${title(sample.service)} handled ${sample.requests} requests. ${sample.errors} failed, so the error rate was ${sample.errors} ÷ ${sample.requests} × 100 ≈ ${sample.rate}%.`
+   : 'No service has a full hour of readings to show yet.'
  el('#status').textContent=first?'Suspected origin':'Investigation result'
  el('#headline').textContent=first?title(first.service):missing.length?'Limited data':'All clear'
  el('#meta').textContent=first?'Errors rose above the threshold at minute '+first.onset+' and peaked at '+first.peak+'%. '+alerts.length+' of '+Object.keys(series).length+' monitored services flagged.':'No sustained error spikes detected in the available 60-minute windows.'

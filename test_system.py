@@ -1,7 +1,10 @@
 import io
 import json
 import os
+import tempfile
 import unittest
+
+from app import run
 from unittest.mock import patch
 
 from analyst import explain
@@ -62,6 +65,31 @@ class System(unittest.TestCase):
         request = json.loads(send.call_args.args[0].data)
         self.assertEqual(request["model"],"test")
         self.assertIn("issuer timeout", request["messages"][1]["content"])
+
+    def test_sample_matches_alert_and_chart(self):
+        report = run("payments", "?")
+        self.assertEqual(report["source"], "simulation")
+        sample = report["sample"]
+        self.assertEqual(sample["minute"], report["alerts"][0]["onset"])
+        self.assertEqual(sample["service"], "payments")
+        self.assertEqual(sample["rate"], report["series"]["payments"][45])
+        self.assertAlmostEqual(sample["rate"], 100 * sample["errors"] / sample["requests"], places=2)
+
+    def test_imported_sample_requires_complete_window(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = folder + "/example.db"
+            db = connect(path)
+            self.addCleanup(db.close)
+            def reading(t):
+                return json.dumps(dict(service="search", minute=t, requests=80,
+                                       errors=2, signal=""))
+            ingest(db, map(reading, range(100, 159)))
+            self.assertIsNone(run("warehouse", "?", path)["sample"])
+            ingest(db, [reading(159)])
+            report = run("warehouse", "?", path)
+            self.assertEqual(report["source"], "warehouse")
+            self.assertEqual(report["sample"], dict(service="search", minute=159,
+                                                    requests=80, errors=2, rate=2.5))
 
     def test_noise(self):
         scores = benchmark(3)
