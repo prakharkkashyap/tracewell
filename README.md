@@ -28,11 +28,34 @@ flowchart LR
   H --> I[Citation validation and dashboard]
 ```
 
+## Trigger a local HTTP incident
+
+Stop the dashboard with Ctrl+C if it is running. From the repository directory run
+
+```sh
+python3 app.py --http-lab payments
+```
+
+Open [the dashboard](http://127.0.0.1:8765/) and select **Local HTTP**. At startup [http_lab.py](http_lab.py) starts five temporary loopback servers in one Python process. Each of 60 steps sends a search, cart lookup and payment through the gateway. Downstream calls bring the total to 540 HTTP responses. Tracewell counts the actual response codes and passes 300 aggregates through its existing SQLite pipeline. The servers close after capture. Refreshing the page reuses that snapshot.
+
+During steps 45–49 the payments handler deliberately returns 503. Expand **Evidence** and compare the observed failures per step.
+
+| Service | Failed / total | Response on failure |
+|---|---:|---|
+| Payments | 1 / 1 | 503 |
+| Checkout | 1 / 2 | 502 |
+| Gateway | 1 / 3 | 502 |
+| Search and inventory | 0 / 3 combined | None |
+
+All recover at step 50. Restart with `python3 app.py --http-lab healthy` for a control with no alerts. Run without flags for the original offline simulator.
+
+The HTTP traffic is real and the workload is scripted. Steps run back to back, so the API's `minute` field denotes a step for this source. All three alerts begin together. The ranker uses peak rate to break this tie. It cannot establish causation from timing alone. The runbook checks are suggestions, not measurements of an external payment provider.
+
 ## Where do the numbers come from?
 
 Open **Where does this data come from?** below the service map. Telemetry means measurements of running software. Tracewell simulates those measurements in Python for the built-in scenarios. In the payments example, 157 of 845 requests fail at minute 45, giving an error rate of 18.58%. The peak in the headline can occur later.
 
-The API returns a `source` of `simulation` or `warehouse`. Imported records can themselves be synthetic. The `sample` shows the leading suspect at alert onset, or the latest minute of the first complete service when no alert fires. It is null when every service has missing data.
+The API returns a `source` of `simulation`, `http` or `warehouse`. Imported records can themselves be synthetic. The `sample` shows the leading suspect at alert onset, or the latest minute of the first complete service when no alert fires. It is null when every service has missing data.
 
 ## Enable model questions
 

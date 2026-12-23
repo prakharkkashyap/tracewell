@@ -8,9 +8,12 @@ from analyst import explain
 from pipeline import GRAPH, connect, ingest, investigate, replay
 
 
-def run(scenario, question, path=None):
+def run(scenario, question, path=None, lab=None):
     if scenario == "warehouse" and path:
         db = connect(path)
+    elif scenario == "local" and lab:
+        db = connect()
+        ingest(db, lab)
     elif scenario in GRAPH or scenario == "healthy":
         db = connect()
         ingest(db, replay(scenario))
@@ -19,7 +22,8 @@ def run(scenario, question, path=None):
     try:
         end = db.execute("SELECT max(minute) FROM metrics").fetchone()[0]
         report = investigate(db, end if end is not None else 59)
-        return dict(**report, source="warehouse" if scenario == "warehouse" else "simulation",
+        source = {"warehouse": "warehouse", "local": "http"}.get(scenario, "simulation")
+        return dict(**report, source=source,
                     brief=explain(report, question))
     finally:
         db.close()
@@ -38,6 +42,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/":
             return self.send_error(404)
         html = Path(__file__).with_name("index.html").read_text()
+        if self.server.lab:
+            html = html.replace("<!--lab-->", '<option value="local">Local HTTP</option>')
         self.send(html.replace("<!--warehouse-->", "<option>warehouse</option>" if self.server.path else "").encode(), "text/html")
 
     def do_POST(self):
@@ -51,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
             q = body["question"]
             if not isinstance(q,str) or not 0<len(q)<=500:
                 raise ValueError
-            data = run(body["scenario"], q, self.server.path)
+            data = run(body["scenario"], q, self.server.path, self.server.lab)
         except (ValueError, TypeError, KeyError):
             return self.send_error(400)
         self.send(json.dumps(data).encode(), "application/json")
@@ -62,6 +68,7 @@ if __name__ == "__main__":
     parser.add_argument("--db")
     parser.add_argument("--load", action="store_true")
     parser.add_argument("--generate", choices=[*GRAPH, "healthy"])
+    parser.add_argument("--http-lab", choices=["payments", "healthy"])
     args = parser.parse_args()
     if args.generate:
         print(*replay(args.generate), sep="\n")
@@ -72,5 +79,9 @@ if __name__ == "__main__":
     else:
         server = ThreadingHTTPServer(("127.0.0.1",8765), Handler)
         server.path = args.db
+        server.lab = None
+        if args.http_lab:
+            from http_lab import capture
+            server.lab = capture(args.http_lab)
         print("http://127.0.0.1:8765", flush=True)
         server.serve_forever()
