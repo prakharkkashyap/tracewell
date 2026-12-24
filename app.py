@@ -8,7 +8,7 @@ from analyst import explain
 from pipeline import GRAPH, connect, ingest, investigate, replay
 
 
-def run(scenario, question, path=None, lab=None):
+def run(scenario, question, path=None, lab=None, traces=None):
     if scenario == "warehouse" and path:
         db = connect(path)
     elif scenario == "local" and lab:
@@ -24,6 +24,7 @@ def run(scenario, question, path=None, lab=None):
         report = investigate(db, end if end is not None else 59)
         source = {"warehouse": "warehouse", "local": "http"}.get(scenario, "simulation")
         return dict(**report, source=source,
+                    traces=(traces or []) if scenario == "local" else [],
                     brief=explain(report, question))
     finally:
         db.close()
@@ -57,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             q = body["question"]
             if not isinstance(q,str) or not 0<len(q)<=500:
                 raise ValueError
-            data = run(body["scenario"], q, self.server.path, self.server.lab)
+            data = run(body["scenario"], q, self.server.path, self.server.lab, self.server.traces)
         except (ValueError, TypeError, KeyError):
             return self.send_error(400)
         self.send(json.dumps(data).encode(), "application/json")
@@ -80,8 +81,9 @@ if __name__ == "__main__":
         server = ThreadingHTTPServer(("127.0.0.1",8765), Handler)
         server.path = args.db
         server.lab = None
+        server.traces = []
         if args.http_lab:
             from http_lab import capture
-            server.lab = capture(args.http_lab)
+            server.lab = capture(args.http_lab, traces=server.traces)
         print("http://127.0.0.1:8765", flush=True)
         server.serve_forever()

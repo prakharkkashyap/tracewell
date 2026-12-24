@@ -44,6 +44,11 @@ section{padding:44px 0;border-top:1px solid #ddd;scroll-margin-top:10px}
 .row>:last-child,.axis>:last-child{text-align:right}
 .axis{padding-bottom:10px;font-size:13px}
 .axis div{display:flex;justify-content:space-between}
+#traceChoice{margin:0;background:#eee;border-radius:8px;text-transform:none;max-width:100%}
+#traceId{font:13px monospace;overflow-wrap:anywhere;color:#555;margin:14px 0}
+#hops{padding:0;list-style:none}
+#hops li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #ddd;font-variant-numeric:tabular-nums}
+#hops .failed{color:#a43418;font-weight:600}
 #brief{background:#f4f4f4;border:0}
 #refs{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px}
 #refs a,.row>:first-child{text-transform:capitalize}
@@ -99,6 +104,13 @@ summary{gap:12px;font-size:14px}
 <div class="axis"><span>Service</span><div id="ticks"></div><span>Peak</span></div>
 <div id="plot"></div>
 </section></div>
+<section class="wrap" id="tracePanel" hidden>
+<div class="section-head"><h2>Request traces</h2>
+<select id="traceChoice" aria-label="Choose a captured request"></select></div>
+<p id="traceCount"></p>
+<div aria-live="polite"><p id="traceId"></p><ol id="hops"></ol><p id="traceFinding"></p></div>
+<p>Each time includes the service calls below it. Compare the same route before and after a failure.</p>
+</section>
 <section id="brief" aria-live="polite"><div class="wrap">
 <div class="section-head"><h2>Incident brief</h2><span id="mode"></span></div>
 <p id="answer"></p><div id="refs"></div>
@@ -128,6 +140,38 @@ function drawMap(alerts, missing, local){
 function add(parent,tag,value){
  const n=document.createElement(tag);n.textContent=value;parent.append(n);return n
 }
+function showTraces(traces){
+ const choice=el('#traceChoice')
+ choice.replaceChildren()
+ choice.onchange=null
+ el('#tracePanel').hidden=!traces.length
+ if(!traces.length)return
+ const failures=traces.filter(t=>t.spans[0].status>=500)
+ el('#traceCount').textContent=failures.length+' of '+traces.length+' gateway requests failed.'
+ traces.forEach((t,i)=>{
+   const option=add(choice,'option','Step '+t.step+' · '+t.route+' · HTTP '+t.spans[0].status)
+   option.value=String(i)
+ })
+ choice.value=String(Math.max(0,traces.indexOf(failures[0])))
+ choice.onchange=()=>{
+   const trace=traces[Number(choice.value)]
+   el('#traceId').textContent='Trace '+trace.id
+   const list=el('#hops')
+   list.replaceChildren()
+   for(const hop of trace.spans){
+     const row=add(list,'li','')
+     add(row,'span',title(hop.service))
+     const status=add(row,'span','HTTP '+hop.status)
+     if(hop.status>=500)status.className='failed'
+     add(row,'span',hop.duration_ms.toFixed(3)+' ms')
+   }
+   const deepest=trace.spans.slice().reverse().find(s=>s.status>=500)
+   el('#traceFinding').textContent=deepest
+     ? title(deepest.service)+' was the deepest service to return an error on this request.'
+     : 'Every service on this request returned HTTP 200.'
+ }
+ choice.onchange()
+}
 async function update(event){
  event?.preventDefault()
  source.disabled=el('button').disabled=true
@@ -136,7 +180,8 @@ async function update(event){
  const r=await fetch('/api/investigate',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({scenario:source.value,question:el('input').value})})
  if(!r.ok)throw Error()
- const {alerts,series,brief,missing,end,sample,source:kind}=await r.json()
+ const {alerts,series,brief,missing,end,sample,source:kind,traces=[]}=await r.json()
+ showTraces(traces)
  el('#warning').textContent=missing.length?'Incomplete windows excluded · '+missing.join(', '):''
  const first=alerts[0]
  const local=kind==='http'

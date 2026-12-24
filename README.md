@@ -51,6 +51,20 @@ All recover at step 50. Restart with `python3 app.py --http-lab healthy` for a c
 
 The HTTP traffic is real and the workload is scripted. Steps run back to back, so the API's `minute` field denotes a step for this source. All three alerts begin together. The ranker uses peak rate to break this tie. It cannot establish causation from timing alone. The runbook checks are suggestions, not measurements of an external payment provider.
 
+### Follow one request through the system
+
+In **Local HTTP**, scroll to **Request traces**. The first failed request is selected automatically. Compare these three requests using the dropdown.
+
+| Step | Route | Calls in order |
+|---|---|---|
+| 45 | /pay | Gateway 502 → checkout 502 → payments 503 |
+| 45 | /cart | Gateway 200 → checkout 200 → inventory 200 |
+| 50 | /pay | Gateway 200 → checkout 200 → payments 200 |
+
+The cart comparison shows that checkout could still reach inventory during the payment failure. Step 50 shows the same payment path recovering. In the healthy experiment the selector starts on the first successful request.
+
+Each gateway request gets a unique trace ID. The lab passes it and a call ID in HTTP headers. Each downstream call records its parent ID, response code and elapsed client time in milliseconds. Parent times include child calls. The local investigation API returns 180 entries in `traces` with three linked `spans` each. Other sources return an empty list. IDs last for one in-memory capture. This collector assumes sequential requests and a single chain per route. The trace view supplements the aggregate ranking and does not send spans to the model.
+
 ## Where do the numbers come from?
 
 Open **Where does this data come from?** below the service map. Telemetry means measurements of running software. Tracewell simulates those measurements in Python for the built-in scenarios. In the payments example, 157 of 845 requests fail at minute 45, giving an error rate of 18.58%. The peak in the headline can occur later.

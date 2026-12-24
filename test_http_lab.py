@@ -29,3 +29,26 @@ class LocalTraffic(unittest.TestCase):
     def test_requires_explicit_capture(self):
         with self.assertRaises(ValueError):
             run("local", "Check")
+
+    def test_trace_correlation_and_recovery(self):
+        traces = []
+        rows = capture("payments", traces=traces)
+        report = run("local", "Check", lab=rows, traces=traces)
+        self.assertEqual(len({t["id"] for t in report["traces"]}), 180)
+        failed = []
+        for trace in report["traces"]:
+            spans = trace["spans"]
+            self.assertEqual(len(spans), 3)
+            self.assertEqual([s["parent"] for s in spans],
+                             [None, spans[0]["id"], spans[1]["id"]])
+            self.assertTrue(all(s["duration_ms"] >= 0 for s in spans))
+            codes = [s["status"] for s in spans]
+            if codes[0] >= 500:
+                failed.append((trace["step"], trace["route"]))
+                self.assertEqual(codes, [502, 502, 503])
+                self.assertEqual([s["service"] for s in spans],
+                                 ["gateway", "checkout", "payments"])
+            else:
+                self.assertEqual(codes, [200, 200, 200])
+        self.assertEqual(failed, [(i, "/pay") for i in range(45, 50)])
+        self.assertEqual(run("payments", "Check", traces=traces)["traces"], [])
