@@ -38,7 +38,7 @@ section{padding:44px 0;border-top:1px solid #ddd;scroll-margin-top:10px}
 .legend{gap:16px}
 .legend span:before{content:'';display:inline-block;width:18px;height:3px;background:#087b53;vertical-align:middle;margin-right:7px}
 .legend span+span:before{background:#929292}
-.row,.axis{display:grid;grid-template-columns:125px 1fr 80px;align-items:center;gap:15px}
+.row,.axis{display:grid;grid-template-columns:125px 1fr 130px;align-items:center;gap:15px}
 .row{border-top:1px solid #e5e5e5;font-weight:500;padding:9px 0;font-variant-numeric:tabular-nums}
 .row svg{display:block;width:100%;height:48px}
 .row>:last-child,.axis>:last-child{text-align:right}
@@ -64,8 +64,13 @@ summary{padding:22px 0;display:flex;align-items:center;gap:24px;cursor:pointer;o
 summary::-webkit-details-marker{display:none}
 summary:after{content:'+';margin-left:auto;font-size:24px}
 details[open] summary:after{content:'−'}
-details#telemetry p{padding-bottom:16px}
-details#telemetry p:last-child{font-weight:600;padding-bottom:26px}
+.chart{position:relative;cursor:crosshair}
+.chart:after{content:"";position:absolute;top:0;bottom:0;width:1px;background:black;left:var(--cursor)}
+#cursor{width:100%;padding:0;margin:0;height:30px;accent-color:#111;cursor:ew-resize}
+#inspect[hidden]{display:none}
+#inspect{color:#111;font-weight:600}
+.reading small{display:block;color:#575757;font-size:12px;overflow-wrap:anywhere}
+#ticks{font-variant-numeric:tabular-nums}
 details p{white-space:pre-line;padding-bottom:26px}
 #warning:not(:empty){padding-top:18px}
 @media(max-width:800px){
@@ -74,7 +79,7 @@ nav{height:64px;gap:0}
 strong{font-size:22px}
 .hero{grid-template-columns:1fr;gap:32px;padding:36px 0}
 section{padding:32px 0}
-.row,.axis{grid-template-columns:78px 1fr 55px;gap:6px;font-size:13px}
+.row,.axis{grid-template-columns:78px 1fr 88px;gap:6px;font-size:13px}
 .links{gap:16px;font-size:14px}
 figcaption{font-size:12px}
 form input{flex-basis:100%}
@@ -98,15 +103,11 @@ summary{gap:12px;font-size:14px}
 <figure><figcaption>Service dependencies <span id="origin"></span></figcaption>
 <svg id="map" viewBox="0 0 540 300" role="img" aria-label="Gateway calls checkout and search. Checkout calls payments and inventory. Search calls inventory."></svg></figure>
 </div>
-<details id="telemetry">
-<summary>Where does this data come from?</summary>
-<p id="provenance"></p>
-<p>Telemetry is information software records about how it runs. Here, each service counts how many requests it received and how many failed in each interval.</p>
-<p id="example"></p>
-</details>
 <section id="rates">
 <div class="section-head"><h2>Error rates</h2><div class="legend"><span>Flagged</span><span>Unflagged</span></div></div>
-<div class="axis"><span>Service</span><div id="ticks"></div><span>Peak</span></div>
+<div class="axis"><span>Service</span><div id="ticks"></div><span>Error rate</span></div>
+<div class="axis" id="inspect" hidden><output id="time" for="cursor"></output>
+<input type="range" id="cursor" min="0" max="59" aria-label="Inspect error rates by interval"><span>Failed / total</span></div>
 <div id="plot"></div>
 </section></div>
 <section class="wrap" id="tracePanel" hidden>
@@ -205,9 +206,9 @@ async function update(event){
  el('#warning').textContent='Analyzing…'
  try{
  const r=await fetch('/api/investigate',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({scenario:source.value,question:el('input').value})})
+ body:JSON.stringify({scenario:source.value,question:el('form input').value})})
  if(!r.ok)throw Error()
- const {alerts,series,brief,missing,end,sample,source:kind,traces=[]}=await r.json()
+ const {alerts,series,brief,missing,end,sample,counts,source:kind,traces=[]}=await r.json()
  showTraces(traces)
  el('#warning').textContent=missing.length?'Incomplete windows excluded · '+missing.join(', '):''
  const first=alerts[0]
@@ -216,14 +217,6 @@ async function update(event){
  drawMap(alerts,missing,local)
  const imported=kind==='warehouse'
  el('#origin').textContent=local?'Local HTTP':imported?'Imported data':'Simulated data'
- el('#provenance').textContent=local
-   ? 'Tracewell sent real HTTP requests to five temporary services on this computer at startup. Each step groups three test requests and their downstream calls. The 60 steps run back to back. This is a saved experiment, with no production traffic.'
-   : imported
-   ? 'These readings come from records loaded into your local SQLite database. They may be real or simulated.'
-   : 'A Python program generates an hour of example traffic for five services. No live systems are connected.'
- el('#example').textContent=sample
-   ? `${unit} ${sample.minute} · ${title(sample.service)} handled ${sample.requests} request${sample.requests===1?'':'s'}. ${sample.errors} failed, so the error rate was ${sample.errors} ÷ ${sample.requests} × 100 ≈ ${sample.rate}%.`
-   : 'No service has a full hour of readings to show yet.'
  el('#status').textContent=first?'Suspected origin':'Investigation result'
  el('#headline').textContent=first?title(first.service):missing.length?'Limited data':'All clear'
  el('#meta').textContent=first?'Errors rose above the threshold at '+unit.toLowerCase()+' '+first.onset+' and peaked at '+first.peak+'%. '+alerts.length+' of '+Object.keys(series).length+' monitored services flagged.':'No sustained error spikes detected in the available readings.'
@@ -232,6 +225,22 @@ async function update(event){
  el('#ticks').replaceChildren()
  for(const t of [end-59,end-39,end-19,end])add(el('#ticks'),'span',(local?'S':'M')+t)
  const plot=el('#plot');plot.replaceChildren()
+ const cursor=el('#cursor')
+ const readings=[]
+ el('#inspect').hidden=!sample
+ function inspect(index){
+   const label=unit+' '+(end-59+index)
+   cursor.value=index
+   cursor.setAttribute('aria-valuetext',label)
+   el('#time').textContent=label
+   plot.style.setProperty('--cursor',100*index/59+'%')
+   for(const {name,rate,total} of readings){
+     const {errors,requests}=counts[name][index]
+     rate.textContent=series[name][index]+'%'
+     total.textContent=errors.toLocaleString()+' / '+requests.toLocaleString()
+   }
+ }
+ cursor.oninput=()=>inspect(cursor.valueAsNumber)
  const ceiling=Math.max(5,...Object.values(series).flat())
  for(const [name,values] of Object.entries(series)){
  const row=add(plot,'div','');row.className='row';add(row,'span',name)
@@ -239,8 +248,16 @@ async function update(event){
  const color=alerts.some(a=>a.service===name)?'#087b53':'#929292'
  const points=values.map((v,i)=>[i*10,51-47*v/ceiling].join(',')).join(' ')
  chart.innerHTML='<svg viewBox="0 0 590 54" preserveAspectRatio="none"><rect width="395" height="54" fill="#f7f7f7"/><polyline fill="none" stroke="'+color+'" stroke-width="2" vector-effect="non-scaling-stroke" points="'+points+'"/></svg>'
- add(row,'span',Math.max(...values)+'%')
+ chart.className='chart'
+ chart.onclick=event=>{
+   const box=chart.getBoundingClientRect()
+   inspect(Math.max(0,Math.min(59,Math.round(59*(event.clientX-box.left)/box.width))))
  }
+ const cell=add(row,'div','')
+ cell.className='reading'
+ readings.push({name,rate:add(cell,'span',''),total:add(cell,'small','')})
+ }
+ if(sample)inspect(sample.minute-end+59)
  el('#mode').textContent=brief.mode==='model'?'LLM analysis':brief.mode==='rules'?'Rule-based summary':'Rule-based fallback'
  el('#answer').textContent=brief.answer
  el('form').hidden=brief.mode==='rules'

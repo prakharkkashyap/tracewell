@@ -71,7 +71,7 @@ Each gateway request gets a unique trace ID. The lab passes it and a call ID in 
 
 ## Where do the numbers come from?
 
-Open **Where does this data come from?** below the service map. Telemetry means measurements of running software. Tracewell simulates those measurements in Python for the built-in scenarios. In the payments example, 157 of 845 requests fail at minute 45, giving an error rate of 18.58%. The peak in the headline can occur later.
+Under **Error rates**, click any chart or move the slider with the arrow keys to compare the same interval across all services. The right column shows the selected error rate and failed requests divided by total requests. The cursor starts at the leading alert’s onset or the final interval when healthy. Telemetry means measurements of running software. Tracewell simulates those measurements in Python for the built-in scenarios. In the payments example, 157 of 845 requests fail at minute 45, giving an error rate of 18.58%. The peak in the headline can occur later.
 
 The API returns a `source` of `simulation`, `http` or `warehouse`. Imported records can themselves be synthetic. The `sample` shows the leading suspect at alert onset, or the latest minute of the first complete service when no alert fires. It is null when every service has missing data.
 

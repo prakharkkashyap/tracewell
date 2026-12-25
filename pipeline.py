@@ -121,4 +121,7 @@ def investigate(db, end=59):
         _, _, _, requests, errors = windows[service][index]
         sample = dict(service=service, minute=minute, requests=requests,
                       errors=errors, rate=series[service][index])
-    return dict(alerts=alerts, series=series, missing=missing, end=end, sample=sample)
+    counts = {name: [dict(requests=r[3], errors=r[4]) for r in rows]
+              for name, rows in windows.items()}
+    return dict(alerts=alerts, series=series, missing=missing, end=end,
+                sample=sample, counts=counts)
