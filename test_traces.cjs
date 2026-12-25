@@ -10,6 +10,10 @@ async function main(){
       await page.goto('http://127.0.0.1:8765/')
       const choice = page.locator('#traceChoice')
       await choice.waitFor()
+      assert.match(await page.locator('#answer').innerText(),/5 of 180/)
+      assert.equal(await page.locator('.primary').getAttribute('href'),'#tracePanel')
+      await page.locator('.metadata summary').click()
+      assert.match(await page.locator('#traceId').innerText(),/Comparison/)
       assert.equal(await page.locator('#time').innerText(),'Step 45')
       const payments=page.locator('.row').filter({hasText:/payments/i})
       assert.match(await payments.innerText(),/1 \/ 1/)
@@ -33,6 +37,9 @@ async function main(){
       assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true)
       await page.selectOption('#scenario','healthy')
       await choice.waitFor({state:'hidden'})
+      await page.getByText('All clear').waitFor()
+      assert(await page.locator('#brief').isHidden())
+      assert(await page.locator('#evidence').isHidden())
       await page.selectOption('#scenario','local')
       await choice.waitFor()
       let release
@@ -47,6 +54,17 @@ async function main(){
       release()
       await page.getByText(/Request failed/).waitFor()
       assert(await choice.isHidden())
+      assert(await page.locator('#report').isHidden())
+      await page.unroute('**/api/investigate')
+      await page.locator('#retry').click()
+      await page.locator('#headline').getByText('Inventory').waitFor()
+      await page.route('**/api/investigate', route=>route.fulfill({json:{
+        alerts:[],series:{},counts:{},missing:['payments'],sample:null,end:59,
+        source:'warehouse',brief:{mode:'rules',answer:'',sources:[]}
+      }}))
+      await page.selectOption('#scenario','payments')
+      await page.getByText('Limited data').waitFor()
+      assert(await page.locator('#rates').isHidden())
       await page.close()
     }
   } finally { await browser.close() }

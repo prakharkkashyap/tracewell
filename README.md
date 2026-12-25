@@ -57,7 +57,7 @@ Run `python3 -m unittest test_http_lab.LocalTraffic.test_three_gateway_handlers_
 
 ### Follow one request through the system
 
-In **Local HTTP**, scroll to **Request traces**. The view starts with **Failures only** when errors exist. Each failure shows the first later successful request on the same route with the same ordered services. Smaller figures beneath each status and duration belong to that later request. A single success does not establish sustained recovery. Switch to **All requests** to inspect other routes or the full successful trace. With no failures, all requests appear automatically. Compare these three requests using the dropdown.
+In **Local HTTP**, scroll to **Request traces**. The view starts with **Failures only** when errors exist. Each failure shows the first later successful request on the same route with the same ordered services. The two columns compare HTTP status and elapsed time for each service at the selected step and the next successful step. Expand **Trace details** for both IDs. The local rule-based brief summarizes affected routes. Healthy captures omit the empty brief and evidence sections. A single success does not establish sustained recovery. Switch to **All requests** to inspect other routes or the full successful trace. With no failures, all requests appear automatically. Compare these three requests using the dropdown.
 
 | Step | Route | Calls in order |
 |---|---|---|
