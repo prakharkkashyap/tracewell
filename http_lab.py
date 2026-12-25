@@ -1,7 +1,8 @@
 """Collect response codes from five temporary loopback HTTP services."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from http.client import HTTPConnection
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from threading import Thread
 from time import perf_counter_ns
@@ -19,7 +20,7 @@ def capture(fault, *, traces=None):
     def request(service, route, trace_id, parent=None):
         span_id = uuid4().hex[:16]
         span = dict(id=span_id, parent=parent, service=service)
-        spans.append(span)
+        active[trace_id]["spans"].append(span)
         started = perf_counter_ns()
         conn = HTTPConnection("127.0.0.1", ports[service], timeout=3)
         try:
@@ -30,7 +31,6 @@ def capture(fault, *, traces=None):
                 raise RuntimeError("unexpected HTTP response")
             span.update(status=response.status,
                         duration_ms=round((perf_counter_ns() - started) / 1e6, 3))
-            observed[service].append(response.status)
             return response.status
         finally:
             conn.close()
@@ -44,7 +44,11 @@ def capture(fault, *, traces=None):
             route = self.path
             incoming = self.headers.get("X-Trace-Id")
             current = self.headers.get("X-Span-Id")
-            if incoming != active_id or not current or current != spans[-1]["id"]:
+            trace = active.get(incoming)
+            if not trace or trace["route"] != route or not trace["spans"]:
+                return self.send_error(400)
+            call = trace["spans"][-1]
+            if current != call["id"] or name != call["service"]:
                 return self.send_error(400)
 
             def downstream(target):
@@ -61,17 +65,17 @@ def capture(fault, *, traces=None):
             elif name in ("checkout", "search"):
                 if downstream("inventory") >= 500:
                     status = 502
-            elif name == "payments" and fault == "payments" and 45 <= step < 50:
+            elif name == "payments" and fault == "payments" and 45 <= trace["step"] < 50:
                 status = 503
             self.send_response(status)
             self.send_header("Content-Length", "0")
             self.end_headers()
 
-    active_id = uuid4().hex
-    spans = []
+    active = {}
+    completed = []
     with ExitStack() as stack:
         for name in GRAPH:
-            server = stack.enter_context(HTTPServer(("127.0.0.1", 0), Service))
+            server = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Service))
             server.service = name
             ports[name] = server.server_port
             thread = Thread(target=server.serve_forever, args=(0.02,), daemon=True)
@@ -79,18 +83,29 @@ def capture(fault, *, traces=None):
             stack.callback(thread.join)
             stack.callback(server.shutdown)
 
-        # Each request chain finishes before advancing the logical clock.
+        routes = ("/search", "/cart", "/pay")
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=len(routes)))
         for step in range(60):
+            # Publish a fixed registry before dispatch. Each chain owns its spans.
+            batch = [dict(id=uuid4().hex, step=step, route=route, spans=[])
+                     for route in routes]
+            active = {t["id"]: t for t in batch}
+            pending = [pool.submit(request, "gateway", t["route"], t["id"])
+                       for t in batch]
+            for future in pending:
+                future.result()
+
+            # Reduce only complete chains, in route order regardless of arrival.
             observed = {name: [] for name in ports}
-            for route in ("/search", "/cart", "/pay"):
-                active_id = uuid4().hex
-                spans = []
-                request("gateway", route, active_id)
-                if traces is not None:
-                    traces.append(dict(id=active_id, step=step, route=route, spans=spans))
+            for trace in batch:
+                for span in trace["spans"]:
+                    observed[span["service"]].append(span["status"])
+            completed.extend(batch)
             for service, codes in observed.items():
                 failures = [code for code in codes if code >= 500]
                 rows.append(json.dumps(dict(service=service, minute=step, requests=len(codes),
                                             errors=len(failures),
                                             signal=f"HTTP {failures[0]}" if failures else "")))
+    if traces is not None:
+        traces.extend(completed)
     return tuple(rows)

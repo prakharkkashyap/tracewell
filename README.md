@@ -51,6 +51,10 @@ All recover at step 50. Restart with `python3 app.py --http-lab healthy` for a c
 
 The HTTP traffic is real and the workload is scripted. Steps run back to back, so the API's `minute` field denotes a step for this source. All three alerts begin together. The ranker uses peak rate to break this tie. It cannot establish causation from timing alone. The runbook checks are suggestions, not measurements of an external payment provider.
 
+The service map shows the dependencies and highlights flagged services. Compare their error charts vertically at the same step. In this experiment the three affected services spike together, so use the request details below to see which call returned 503.
+
+Run `python3 -m unittest test_http_lab.LocalTraffic.test_three_gateway_handlers_overlap_without_crossing_traces` to require all three gateway handlers to overlap at every step and check all 300 aggregates against the individual calls.
+
 ### Follow one request through the system
 
 In **Local HTTP**, scroll to **Request traces**. The view starts with **Failures only** when errors exist. Each failure shows the first later successful request on the same route with the same ordered services. Smaller figures beneath each status and duration belong to that later request. A single success does not establish sustained recovery. Switch to **All requests** to inspect other routes or the full successful trace. With no failures, all requests appear automatically. Compare these three requests using the dropdown.
@@ -63,7 +67,7 @@ In **Local HTTP**, scroll to **Request traces**. The view starts with **Failures
 
 The cart comparison shows that checkout could still reach inventory during the payment failure. Step 50 shows the same payment path recovering. In the healthy experiment the selector starts on the first successful request.
 
-Each gateway request gets a unique trace ID. The lab passes it and a call ID in HTTP headers. Each downstream call records its parent ID, response code and elapsed client time in milliseconds. Parent times include child calls. The local investigation API returns 180 entries in `traces` with three linked `spans` each. Other sources return an empty list. IDs last for one in-memory capture. This collector assumes sequential requests and a single chain per route. The trace view supplements the aggregate ranking and does not send spans to the model.
+Each gateway request gets a unique trace ID. The lab passes it and a call ID in HTTP headers. Each downstream call records its parent ID, response code and elapsed client time in milliseconds. Parent times include child calls. The local investigation API returns 180 entries in `traces` with three linked `spans` each. Other sources return an empty list. IDs last for one in-memory capture. Search, cart and payment requests now run concurrently within each step. Each trace owns its call list. The collector waits for all three requests before counting responses and advancing the step. Results stay in route order even if payments finish first. Each route still follows a single chain in one local process. The trace view supplements the aggregate ranking and does not send spans to the model.
 
 ## Where do the numbers come from?
 
