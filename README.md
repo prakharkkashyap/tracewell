@@ -53,7 +53,7 @@ The HTTP traffic is real and the workload is scripted. Steps run back to back, s
 
 ### Follow one request through the system
 
-In **Local HTTP**, scroll to **Request traces**. The first failed request is selected automatically. Compare these three requests using the dropdown.
+In **Local HTTP**, scroll to **Request traces**. The view starts with **Failures only** when errors exist. Each failure shows the first later successful request on the same route with the same ordered services. Smaller figures beneath each status and duration belong to that later request. A single success does not establish sustained recovery. Switch to **All requests** to inspect other routes or the full successful trace. With no failures, all requests appear automatically. Compare these three requests using the dropdown.
 
 | Step | Route | Calls in order |
 |---|---|---|
@@ -136,3 +136,7 @@ No sustained alerts fired on the 20 controls. These are synthetic ranking result
 - [benchmark.py](benchmark.py) and [test_system.py](test_system.py) exercise the ranking and data contracts.
 
 Designed for a single local operator. Keep the development server on loopback. The service graph and five seed runbooks are intentionally small and fixed.
+
+### Browser regression check
+
+With Chrome and Playwright available, start the payments HTTP lab on port 8765. Run `node test_traces.cjs` in a second terminal to verify keyboard filtering, comparison and scenario switching at desktop and phone widths.
