@@ -79,6 +79,17 @@ async function main(){
       await page.selectOption('#scenario','payments')
       await page.getByText('Limited data').waitFor()
       assert(await page.locator('#rates').isHidden())
+      await page.unroute('**/api/investigate')
+      await page.route('**/api/investigate', async route=>{
+        const response=await route.fetch()
+        const data=await response.json()
+        await route.fulfill({json:{...data,source:'warehouse',latest:200}})
+      })
+      await page.selectOption('#scenario','healthy')
+      await page.getByText('Historical window').waitFor()
+      assert.match(await page.locator('#warning').innerText(),/0–59.*200/)
+      assert.notEqual(await page.locator('#headline').innerText(),'All clear')
+      assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true)
       await page.close()
     }
   } finally { await browser.close() }

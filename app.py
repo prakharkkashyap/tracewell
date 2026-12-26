@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from analyst import explain
-from pipeline import GRAPH, connect, ingest, investigate, replay
+from pipeline import GRAPH, connect, ingest, latest_report, replay
 
 
 def run(scenario, question, path=None, lab=None, traces=None):
@@ -20,8 +20,7 @@ def run(scenario, question, path=None, lab=None, traces=None):
     else:
         raise ValueError
     try:
-        end = db.execute("SELECT max(minute) FROM metrics").fetchone()[0]
-        report = investigate(db, end if end is not None else 59)
+        report = latest_report(db)
         source = {"warehouse": "warehouse", "local": "http"}.get(scenario, "simulation")
         return dict(**report, source=source,
                     traces=(traces or []) if scenario == "local" else [],

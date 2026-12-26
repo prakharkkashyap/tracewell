@@ -74,6 +74,7 @@ details[open] summary:after{content:'−'}
 #ticks{font-variant-numeric:tabular-nums}
 details p{white-space:pre-line;padding-bottom:26px}
 #warning:not(:empty){padding-top:18px}
+#warning.historical{margin-top:24px;padding:14px 18px;border-left:3px solid #956400;background:#fff6df;color:#593d00}
 @media(max-width:800px){
 nav a,label span{display:none}
 nav{height:64px;gap:0}
@@ -268,15 +269,21 @@ async function update(event){
  if(!asking)el('#report').hidden=true
  el('nav').classList.add('busy')
  if(!asking)showTraces([])
+ el('#warning').classList.remove('historical')
  el('#warning').textContent='Analyzing…'
  if(asking)el('#mode').textContent='Analyzing…'
  try{
  const r=await fetch('/api/investigate',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({scenario:source.value,question:el('form input').value})})
  if(!r.ok)throw Error()
- const {alerts,series,brief,missing,end,sample,counts,source:kind,traces=[]}=await r.json()
+ const {alerts,series,brief,missing,end,latest,sample,counts,source:kind,traces=[]}=await r.json()
  const setTraceStep=showTraces(traces)
- el('#warning').textContent=missing.length?'Missing readings · '+missing.join(', '):''
+ const historical=latest>end
+ const warnings=[]
+ if(historical)warnings.push('Showing minutes '+(end-59)+'–'+end+'. Newer data through minute '+latest+' is incomplete.')
+ if(missing.length)warnings.push('Missing readings · '+missing.join(', '))
+ el('#warning').textContent=warnings.join(' ')
+ el('#warning').classList.toggle('historical',historical)
  const first=alerts[0]
  const local=kind==='http'
  const unit=local?'Step':'Minute'
@@ -292,10 +299,10 @@ async function update(event){
  show('brief',!!first)
  show('evidence',!!first)
  show('tracePanel',!!traces.length)
- el('.dot').style.background=first?'#ba431e':missing.length?'#876209':'#087b53'
- el('#status').textContent=first?'Likely origin':missing.length?'Incomplete coverage':'No sustained errors detected'
+ el('.dot').style.background=first?'#ba431e':historical||missing.length?'#876209':'#087b53'
+ el('#status').textContent=historical?'Historical window':first?'Likely origin':missing.length?'Incomplete coverage':'No sustained errors detected'
  const n=Object.keys(series).length
- el('#headline').textContent=first?title(first.service):missing.length?'Limited data':'All clear'
+ el('#headline').textContent=first?title(first.service):missing.length?'Limited data':historical?'No alerts then':'All clear'
  el('#meta').textContent=first
    ? 'The error rate crossed the threshold at '+unit.toLowerCase()+' '+first.onset+' and peaked at '+first.peak+'%. '+alerts.length+' of '+n+' services affected.'
    : hasData?'No sustained spikes across '+n+' '+(n===1?'service':'services')+' over 60 '+unit.toLowerCase()+'s.'

@@ -84,6 +84,28 @@ def ingest(db, lines):
     return counts
 
 
+def latest_report(db):
+    """Read one consistent snapshot, falling back only if every window has gaps."""
+    with db:
+        db.execute("BEGIN")
+        latest = db.execute("SELECT max(minute) FROM metrics").fetchone()[0]
+        report = investigate(db, latest if latest is not None else 59)
+        if latest is not None and not report["series"]:
+            # The primary key guarantees distinct minutes per service. Sixty
+            # readings spanning exactly 59 minutes therefore have no gaps.
+            end = db.execute("""
+                SELECT max(minute) FROM (
+                    SELECT minute, lag(minute, 59) OVER
+                        (PARTITION BY service ORDER BY minute) AS oldest
+                    FROM metrics
+                ) WHERE minute - oldest = 59
+            """).fetchone()[0]
+            if end is not None:
+                report = investigate(db, end)
+        report["latest"] = latest
+        return report
+
+
 def investigate(db, end=59):
     alerts, series, missing = [], {}, []
     windows = {}

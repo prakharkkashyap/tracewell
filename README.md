@@ -104,7 +104,9 @@ Choose **warehouse**. The second load reports 300 duplicates. Each line is one a
 {"service":"payments","minute":45,"requests":1000,"errors":180,"signal":"issuer timeout"}
 ```
 
-Use consecutive integer minutes, positive request counts and errors between zero and requests. The first valid row per service and minute wins. Conflicts and malformed rows go to the rejects table. Use separate databases for different incidents. The latest minute anchors a 60-minute window. Services with gaps are excluded and listed in the UI.
+Use consecutive integer minutes, positive request counts and errors between zero and requests. The first valid row per service and minute wins. Conflicts and malformed rows go to the rejects table. Use separate databases for different incidents. Tracewell analyzes the newest 60-minute window with consecutive readings for at least one service. All charts share that window. Services with gaps are excluded and listed. If no service covers the newest minute and its 59 predecessors, a banner identifies the historical window and the newest recorded minute. This fallback can be arbitrarily old. It says nothing about current health. If no complete window exists, the dashboard shows limited data.
+
+To reproduce, load the payments replay into a fresh database and append one search record at minute 200. The dashboard keeps the incident at minutes 0–59 visible. After importing search minutes 141–199, select the warehouse again to see the newer window, with only search eligible. Run `python3 -m unittest test_system.System.test_isolated_late_bucket_and_backfill` for this sequence. The API exposes `latest` (newest recorded minute or null) and `end` (displayed endpoint). The fallback uses SQLite window functions and scans historical readings only when all latest windows are incomplete.
 
 ```sh
 curl http://127.0.0.1:8765/api/investigate -H 'Content-Type: application/json' -d '{"scenario":"inventory","question":"What should I check first?"}'

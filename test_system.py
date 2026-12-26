@@ -96,3 +96,30 @@ class System(unittest.TestCase):
         self.assertGreater(scores["graph_hits"],scores["earliest_hits"])
         self.assertEqual(scores["false_alarms"],0)
         self.assertGreater(scores["graph_hits"],scores["peak_hits"])
+
+    @patch.dict(os.environ, TRACE_URL="")
+    def test_isolated_late_bucket_and_backfill(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = folder + "/late.db"
+            db = connect(path)
+            try:
+                ingest(db, reversed(self.rows))
+                def reading(t):
+                    return json.dumps(dict(service="search", minute=t, requests=100,
+                                           errors=0, signal=""))
+                ingest(db, [reading(200)])
+                report = run("warehouse", "?", path)
+                self.assertEqual(report["end"], 59)
+                self.assertEqual(report["latest"], 200)
+                self.assertEqual(report["alerts"][0]["service"], "payments")
+                self.assertEqual(report["series"], self.result["series"])
+                # A gap must not be filled from a different service or time range.
+                ingest(db, map(reading, range(142, 200)))
+                self.assertEqual(run("warehouse", "?", path)["end"], 59)
+                ingest(db, [reading(141)])
+                report = run("warehouse", "?", path)
+                self.assertEqual(report["end"], 200)
+                self.assertEqual(list(report["series"]), ["search"])
+                self.assertFalse(report["alerts"])
+            finally:
+                db.close()
