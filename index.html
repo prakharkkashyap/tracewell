@@ -45,6 +45,7 @@ section{padding:44px 0;border-top:1px solid #ddd;scroll-margin-top:10px}
 .axis{padding-bottom:10px;font-size:13px}
 .axis div{display:flex;justify-content:space-between}
 #traceFilter,#traceChoice{margin:0;background:#eee;border-radius:8px;text-transform:none;max-width:100%}
+#stepLink{display:inline-block;margin-top:16px;font-weight:500;padding:8px 0}
 #traceFilter{background:#111;color:white}
 #comparison:not(:empty){margin-top:16px;font-weight:500}
 #hops li{display:grid;grid-template-columns:1fr 1fr 1fr}
@@ -133,10 +134,11 @@ figure{border-radius:12px;overflow:hidden}
 <div class="axis" id="inspect" hidden><output id="time" for="cursor"></output>
 <input type="range" id="cursor" min="0" max="59" aria-label="Inspect error rates by interval"><span>Failed / total</span></div>
 <div id="plot"></div>
+<a id="stepLink" href="#tracePanel" hidden></a>
 </section></div>
 <section class="wrap" id="tracePanel" hidden>
 <div class="section-head"><h2>Request traces</h2>
-<select id="traceFilter" aria-label="Request status"><option value="all">All requests</option><option value="failed">Failures only</option></select>
+<select id="traceFilter" aria-label="Filter requests"><option value="all">All requests</option><option value="failed">Failures only</option><option value="step" id="stepOption">Selected step</option></select>
 <select id="traceChoice" aria-label="Choose a captured request"></select></div>
 <p id="traceCount"></p>
 <div aria-live="polite"><p id="comparison"></p><div id="columns"></div><ol id="hops"></ol><p id="traceFinding"></p></div>
@@ -173,24 +175,33 @@ function add(parent,tag,value){
 }
 function showTraces(traces){
  const choice=el('#traceChoice')
+ const jump=el('#stepLink')
+ jump.hidden=true
+ jump.onclick=null
  choice.replaceChildren()
  choice.onchange=null
  el('#tracePanel').hidden=!traces.length
  if(!traces.length)return
  const failures=traces.filter(t=>t.spans[0].status>=500)
- el('#traceCount').textContent=failures.length+' of '+traces.length+' gateway requests failed.'
+ let step=null
  const filter=el('#traceFilter')
- filter.disabled=!failures.length
+ filter.querySelector('[value=failed]').disabled=!failures.length
  filter.value=failures.length?'failed':'all'
  filter.onchange=()=>{
    const selected=choice.value
+   const scoped=filter.value==='step'
+   const group=scoped?traces.filter(t=>t.step===step):traces
+   const errors=group.filter(t=>t.spans[0].status>=500)
+   el('#traceCount').textContent=errors.length+' of '+group.length+' gateway requests failed'+(scoped?' at step '+step:'')+'.'
    choice.replaceChildren()
    traces.forEach((t,i)=>{
+     if(scoped && t.step!==step)return
      if(filter.value==='failed' && t.spans[0].status<500)return
      const option=add(choice,'option','Step '+t.step+' · '+t.route+' · HTTP '+t.spans[0].status)
      option.value=String(i)
    })
    if(selected && Array.from(choice.options).some(o=>o.value===selected))choice.value=selected
+   else if(scoped && errors.length)choice.value=String(traces.indexOf(errors[0]))
    choice.onchange()
  }
  choice.onchange=()=>{
@@ -229,6 +240,25 @@ function showTraces(traces){
      : 'Every service on this request returned HTTP 200.'
  }
  filter.onchange()
+ jump.onclick=event=>{
+   event.preventDefault()
+   filter.value='step'
+   filter.onchange()
+   el('#tracePanel').scrollIntoView()
+   choice.focus({preventScroll:true})
+ }
+ return current=>{
+   step=current
+   const count=traces.filter(t=>t.step===step).length
+   jump.hidden=!count
+   jump.textContent='View '+count+' requests at step '+step+' ↓'
+   el('#stepOption').textContent='Step '+step+' only'
+   el('#stepOption').disabled=!count
+   if(filter.value==='step'){
+     if(!count)filter.value='all'
+     filter.onchange()
+   }
+ }
 }
 async function update(event){
  event?.preventDefault()
@@ -245,7 +275,7 @@ async function update(event){
  body:JSON.stringify({scenario:source.value,question:el('form input').value})})
  if(!r.ok)throw Error()
  const {alerts,series,brief,missing,end,sample,counts,source:kind,traces=[]}=await r.json()
- showTraces(traces)
+ const setTraceStep=showTraces(traces)
  el('#warning').textContent=missing.length?'Missing readings · '+missing.join(', '):''
  const first=alerts[0]
  const local=kind==='http'
@@ -285,6 +315,7 @@ async function update(event){
  el('#inspect').hidden=!sample
  function inspect(index){
    const label=unit+' '+(end-59+index)
+   setTraceStep?.(end-59+index)
    cursor.value=index
    cursor.setAttribute('aria-valuetext',label)
    el('#time').textContent=label

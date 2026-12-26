@@ -57,6 +57,8 @@ Run `python3 -m unittest test_http_lab.LocalTraffic.test_three_gateway_handlers_
 
 ### Follow one request through the system
 
+In **Error rates**, select step 45 and use **View 3 requests at step 45**. The list narrows from 180 calls to the three gateway requests at that step, with the failed payment selected. Switch to the cart request to check whether checkout still served other traffic. The comparison still searches the full capture for a later success. While the step filter is active, moving the chart slider updates the list. Choose **All requests** or **Failures only** to release the filter. This shortcut requires a local HTTP capture.
+
 In **Local HTTP**, scroll to **Request traces**. The view starts with **Failures only** when errors exist. Each failure shows the first later successful request on the same route with the same ordered services. The two columns compare HTTP status and elapsed time for each service at the selected step and the next successful step. Expand **Trace details** for both IDs. The local rule-based brief summarizes affected routes. Healthy captures omit the empty brief and evidence sections. A single success does not establish sustained recovery. Switch to **All requests** to inspect other routes or the full successful trace. With no failures, all requests appear automatically. Compare these three requests using the dropdown.
 
 | Step | Route | Calls in order |
