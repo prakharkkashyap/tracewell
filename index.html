@@ -90,7 +90,8 @@ summary{gap:12px;font-size:14px}
 [hidden],nav.busy a{display:none!important}
 #retry{margin:20px 0}
 #columns,#hops li{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
-#columns{margin-top:24px;color:#666;font-size:14px}
+#columns a{padding:10px 0;color:#111;font-weight:500}
+#columns{align-items:center;margin-top:14px;color:#666;font-size:14px}
 #columns>:not(:first-child),#hops li>:not(:first-child){text-align:right}
 #hops{margin:8px 0 18px}
 #hops li{padding:16px 0}
@@ -174,7 +175,7 @@ function drawMap(alerts, missing, local){
 function add(parent,tag,value){
  const n=document.createElement(tag);n.textContent=value;parent.append(n);return n
 }
-function showTraces(traces){
+function showTraces(traces,selectStep){
  const choice=el('#traceChoice')
  const jump=el('#stepLink')
  jump.hidden=true
@@ -188,7 +189,7 @@ function showTraces(traces){
  const filter=el('#traceFilter')
  filter.querySelector('[value=failed]').disabled=!failures.length
  filter.value=failures.length?'failed':'all'
- filter.onchange=()=>{
+ filter.onchange=event=>{
    const selected=choice.value
    const scoped=filter.value==='step'
    const group=scoped?traces.filter(t=>t.step===step):traces
@@ -203,10 +204,12 @@ function showTraces(traces){
    })
    if(selected && Array.from(choice.options).some(o=>o.value===selected))choice.value=selected
    else if(scoped && errors.length)choice.value=String(traces.indexOf(errors[0]))
-   choice.onchange()
+   choice.onchange(event)
  }
- choice.onchange=()=>{
+ choice.onchange=event=>{
    const trace=traces[Number(choice.value)]
+   // Only user actions drive the chart. Slider-driven renders must not loop.
+   if(event && trace.step!==step)selectStep(trace.step)
    el('#traceId').textContent='Trace '+trace.id
    const list=el('#hops')
    list.replaceChildren()
@@ -220,8 +223,25 @@ function showTraces(traces){
    const columns=el('#columns')
    columns.replaceChildren()
    add(columns,'span','Service')
-   add(columns,'span','Step '+trace.step)
-   add(columns,'span',next?'Step '+next.step:'Duration')
+   function chartLink(target){
+     const link=add(columns,'a','Step '+target.step)
+     link.href='#rates'
+     link.setAttribute('aria-label','Inspect error rates at step '+target.step)
+     link.onclick=e=>{
+       e.preventDefault()
+       // Keep the failure selected when inspecting its later comparison.
+       if(filter.value==='step' && target.step!==step){
+         filter.value='failed'
+         filter.onchange()
+       }
+       selectStep(target.step)
+       el('#rates').scrollIntoView()
+       el('#cursor').focus({preventScroll:true})
+     }
+   }
+   chartLink(trace)
+   if(next)chartLink(next)
+   else add(columns,'span','Duration')
    if(next)el('#traceId').textContent+='\nComparison '+next.id
    for(const [index,hop] of trace.spans.entries()){
      const row=add(list,'li','')
@@ -277,7 +297,7 @@ async function update(event){
  body:JSON.stringify({scenario:source.value,question:el('form input').value})})
  if(!r.ok)throw Error()
  const {alerts,series,brief,missing,end,latest,sample,counts,source:kind,traces=[]}=await r.json()
- const setTraceStep=showTraces(traces)
+ const setTraceStep=showTraces(traces,step=>inspect(step-end+59))
  const historical=latest>end
  const warnings=[]
  if(historical)warnings.push('Showing minutes '+(end-59)+'–'+end+'. Newer data through minute '+latest+' is incomplete.')
