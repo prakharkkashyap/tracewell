@@ -1,4 +1,5 @@
 """Minute buckets, idempotent ingestion and causal candidate ranking."""
+from collections import Counter
 import json
 import random
 import re
@@ -147,3 +148,50 @@ def investigate(db, end=59):
               for name, rows in windows.items()}
     return dict(alerts=alerts, series=series, missing=missing, end=end,
                 sample=sample, counts=counts)
+
+def correlate_lab(report, traces):
+    """Promote a unanimous failing leaf only after reconciling the whole capture."""
+    expected = {(name, report["end"] - 59 + i): (row["requests"], row["errors"])
+                for name, rows in report["counts"].items() for i, row in enumerate(rows)}
+    calls, errors, leaves = Counter(), Counter(), Counter()
+    ids = set()
+    try:
+        for trace in traces:
+            spans = trace["spans"]
+            if trace["id"] in ids or not spans or spans[0]["service"] != "gateway":
+                return
+            ids.add(trace["id"])
+            parent = previous = None
+            for span in spans:
+                name = span["service"]
+                if (span["parent"] != parent or span["id"] in ids or
+                        (previous and name not in GRAPH[previous])):
+                    return
+                parent, previous = span["id"], name
+                ids.add(parent)
+                key = (name, trace["step"])
+                calls[key] += 1
+                errors[key] += span["status"] >= 500
+            if GRAPH[previous]:
+                return
+            if spans[0]["status"] >= 500:
+                # The lab translates a downstream 503 into a 502 at each caller.
+                if spans[-1]["status"] != 503 or any(s["status"] != 502 for s in spans[:-1]):
+                    return
+                leaves[previous] += 1
+    except (KeyError, TypeError, IndexError):
+        return
+    if len(leaves) != 1 or expected != {k: (n, errors[k]) for k, n in calls.items()}:
+        return
+    service, support = next(iter(leaves.items()))
+    alerts = report["alerts"]
+    lead = next((a for a in alerts if a["service"] == service), None)
+    if lead is None:
+        return
+    lead["failed_paths"] = support
+    alerts.remove(lead)
+    alerts.insert(0, lead)
+    index = lead["onset"] - report["end"] + 59
+    report["sample"] = dict(service=service, minute=lead["onset"],
+                            rate=report["series"][service][index],
+                            **report["counts"][service][index])

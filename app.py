@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from analyst import explain
-from pipeline import GRAPH, connect, ingest, latest_report, replay
+from pipeline import GRAPH, connect, correlate_lab, ingest, latest_report, replay
 
 
 def run(scenario, question, path=None, lab=None, traces=None):
@@ -21,6 +21,8 @@ def run(scenario, question, path=None, lab=None, traces=None):
         raise ValueError
     try:
         report = latest_report(db)
+        if scenario == "local" and traces:
+            correlate_lab(report, traces)
         source = {"warehouse": "warehouse", "local": "http"}.get(scenario, "simulation")
         return dict(**report, source=source,
                     traces=(traces or []) if scenario == "local" else [],
@@ -68,7 +70,7 @@ if __name__ == "__main__":
     parser.add_argument("--db")
     parser.add_argument("--load", action="store_true")
     parser.add_argument("--generate", choices=[*GRAPH, "healthy"])
-    parser.add_argument("--http-lab", choices=["payments", "healthy"])
+    parser.add_argument("--http-lab", choices=["payments", "inventory", "healthy"])
     args = parser.parse_args()
     if args.generate:
         print(*replay(args.generate), sep="\n")

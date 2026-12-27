@@ -382,7 +382,10 @@ async function update(event){
      const paths=new Set(failures.map(t=>t.route))
      const unaffected=[...new Set(traces.map(t=>t.route))].filter(route=>!paths.has(route))
      const steps=failures.map(t=>t.step)
-     el('#answer').textContent=impact+'Failures on '+[...paths].join(', ')+' occurred between steps '+Math.min(...steps)+' and '+Math.max(...steps)+'. '+(unaffected.length?'No failures were recorded on '+unaffected.join(' or ')+'.':'')
+     const evidence=first.failed_paths
+       ? title(first.service)+' returned HTTP 503 on all '+first.failed_paths+' failed paths. '
+       : ''
+     el('#answer').textContent=impact+evidence+'Failures on '+[...paths].join(', ')+' occurred between steps '+Math.min(...steps)+' and '+Math.max(...steps)+'. '+(unaffected.length?'No failures were recorded on '+unaffected.join(' or ')+'.':'')
    }else el('#answer').textContent=impact+'The '+first.service+' error rate rose from a baseline of '+first.baseline+'% to '+first.peak+'%. '+first.check
  }
  el('form').hidden=brief.mode==='rules'

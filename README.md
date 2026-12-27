@@ -49,11 +49,17 @@ During steps 45–49 the payments handler deliberately returns 503. Expand **Evi
 
 All recover at step 50. Restart with `python3 app.py --http-lab healthy` for a control with no alerts. Run without flags for the original offline simulator.
 
-The HTTP traffic is real and the workload is scripted. Steps run back to back, so the API's `minute` field denotes a step for this source. All three alerts begin together. The ranker uses peak rate to break this tie. It cannot establish causation from timing alone. The runbook checks are suggestions, not measurements of an external payment provider.
+The HTTP traffic is real and the workload is scripted. Steps run back to back, so the API's `minute` field denotes a step for this source. All three alerts begin together. The aggregate ranker uses peak rate to break this tie. Local HTTP captures can also use linked response codes. It cannot establish causation from timing alone. The runbook checks are suggestions, not measurements of an external payment provider.
 
 The service map shows the dependencies and highlights flagged services. Compare their error charts vertically at the same step. In this experiment the three affected services spike together, so use the request details below to see which call returned 503.
 
 Run `python3 -m unittest test_http_lab.LocalTraffic.test_three_gateway_handlers_overlap_without_crossing_traces` to require all three gateway handlers to overlap at every step and check all 300 aggregates against the individual calls.
+
+### When the highest error rate points to the wrong service
+
+Restart with `python3 app.py --http-lab inventory`. At step 45 compare **/search** and **/cart**. Inventory returns 503 only for search traffic during steps 45–49. Search fails on every call, while inventory fails on one of two. Peak rate alone ranks search first. The five failed chains all show gateway 502 → search 502 → inventory 503, so the trace-aware ranking promotes inventory. Step 50 shows the next successful search.
+
+This rule applies only to the local lab. It checks unique IDs, parent links, dependency edges and per-service counts against the recorded window. All failed gateway paths must agree on one alerted leaf returning 503 behind 502 callers. Missing calls, broken links or disagreement leave the aggregate ranking unchanged. The leading alert's `failed_paths` records the supporting count. This is evidence within the scripted lab, not proof of a production root cause. Run `python3 -m unittest test_http_lab.LocalTraffic.test_partial_inventory_outage` to compare both rankings.
 
 ### Follow one request through the system
 
@@ -71,7 +77,7 @@ In **Local HTTP**, scroll to **Request traces**. The view starts with **Failures
 
 The cart comparison shows that checkout could still reach inventory during the payment failure. Step 50 shows the same payment path recovering. In the healthy experiment the selector starts on the first successful request.
 
-Each gateway request gets a unique trace ID. The lab passes it and a call ID in HTTP headers. Each downstream call records its parent ID, response code and elapsed client time in milliseconds. Parent times include child calls. The local investigation API returns 180 entries in `traces` with three linked `spans` each. Other sources return an empty list. IDs last for one in-memory capture. Search, cart and payment requests now run concurrently within each step. Each trace owns its call list. The collector waits for all three requests before counting responses and advancing the step. Results stay in route order even if payments finish first. Each route still follows a single chain in one local process. The trace view supplements the aggregate ranking and does not send spans to the model.
+Each gateway request gets a unique trace ID. The lab passes it and a call ID in HTTP headers. Each downstream call records its parent ID, response code and elapsed client time in milliseconds. Parent times include child calls. The local investigation API returns 180 entries in `traces` with three linked `spans` each. Other sources return an empty list. IDs last for one in-memory capture. Search, cart and payment requests now run concurrently within each step. Each trace owns its call list. The collector waits for all three requests before counting responses and advancing the step. Results stay in route order even if payments finish first. Each route still follows a single chain in one local process. The model receives the failed path count when available. Raw spans stay local.
 
 ## Where do the numbers come from?
 

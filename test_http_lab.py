@@ -84,3 +84,21 @@ class LocalTraffic(unittest.TestCase):
                      for s in t["spans"] if s["service"] == row["service"]]
             self.assertEqual((row["requests"], row["errors"]),
                              (len(codes), sum(c >= 500 for c in codes)))
+
+    def test_partial_inventory_outage(self):
+        traces = []
+        rows = capture("inventory", traces=traces)
+        baseline = run("local", "Check", lab=rows)
+        self.assertEqual(baseline["alerts"][0]["service"], "search")
+        report = run("local", "Check", lab=rows, traces=traces)
+        lead = report["alerts"][0]
+        self.assertEqual((lead["service"], lead["peak"]), ("inventory", 50))
+        self.assertEqual(lead["failed_paths"], 5)
+        self.assertEqual(report["sample"]["service"], "inventory")
+        self.assertEqual(report["sample"]["requests"], 2)
+        for subset in (traces[:-1], traces[:-1] + traces[:1]):
+            fallback = run("local", "Check", lab=rows, traces=subset)
+            self.assertEqual(fallback["alerts"], baseline["alerts"])
+        traces[135]["spans"][2]["parent"] = "broken"
+        self.assertEqual(run("local", "?", lab=rows, traces=traces)["alerts"],
+                         baseline["alerts"])

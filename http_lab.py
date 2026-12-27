@@ -12,7 +12,7 @@ from pipeline import GRAPH
 
 
 def capture(fault, *, traces=None):
-    if fault not in ("payments", "healthy"):
+    if fault not in ("payments", "inventory", "healthy"):
         raise ValueError("unknown experiment")
     ports = {}
     rows = []
@@ -65,7 +65,8 @@ def capture(fault, *, traces=None):
             elif name in ("checkout", "search"):
                 if downstream("inventory") >= 500:
                     status = 502
-            elif name == "payments" and fault == "payments" and 45 <= trace["step"] < 50:
+            elif name == fault and 45 <= trace["step"] < 50 and (
+                    name == "payments" or route == "/search"):
                 status = 503
             self.send_response(status)
             self.send_header("Content-Length", "0")
