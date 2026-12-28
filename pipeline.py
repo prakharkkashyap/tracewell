@@ -155,9 +155,17 @@ def correlate_lab(report, traces):
                 for name, rows in report["counts"].items() for i, row in enumerate(rows)}
     calls, errors, leaves = Counter(), Counter(), Counter()
     ids = set()
+    routes = {"/pay": ["gateway", "checkout", "payments"],
+              "/cart": ["gateway", "checkout", "inventory"],
+              "/search": ["gateway", "search", "inventory"]}
+    seen = set()
     try:
         for trace in traces:
             spans = trace["spans"]
+            slot = (trace["step"], trace["route"])
+            if slot in seen or routes[trace["route"]] != [s["service"] for s in spans]:
+                return
+            seen.add(slot)
             if trace["id"] in ids or not spans or spans[0]["service"] != "gateway":
                 return
             ids.add(trace["id"])
@@ -173,6 +181,8 @@ def correlate_lab(report, traces):
                 calls[key] += 1
                 errors[key] += span["status"] >= 500
             if GRAPH[previous]:
+                return
+            if spans[0]["status"] < 500 and any(s["status"] != 200 for s in spans):
                 return
             if spans[0]["status"] >= 500:
                 # The lab translates a downstream 503 into a 502 at each caller.

@@ -81,13 +81,19 @@ In **Local HTTP**, scroll to **Request traces**. The view starts with **Failures
 
 The cart comparison shows that checkout could still reach inventory during the payment failure. Step 50 shows the same payment path recovering. In the healthy experiment the selector starts on the first successful request.
 
-Each gateway request gets a unique trace ID. The lab passes it and a call ID in HTTP headers. Each downstream call records its parent ID, response code and elapsed client time in milliseconds. Parent times include child calls. The local investigation API returns 180 entries in `traces` with three linked `spans` each. Other sources return an empty list. IDs last for one in-memory capture. Search, cart and payment requests now run concurrently within each step. Each trace owns its call list. The collector waits for all three requests before counting responses and advancing the step. Results stay in route order even if payments finish first. Each route still follows a single chain in one local process. The model receives the failed path count when available. Raw spans stay local.
+Each gateway request gets a unique trace ID. The lab passes it and a call ID in HTTP headers. Each downstream call records its parent ID, response code and elapsed client time in milliseconds. Parent times include child calls. The local investigation API returns 180 entries in `traces` with three linked `spans` each. Other sources return an empty list. IDs last for one in-memory capture. Search, cart and payment requests now run concurrently within each step. Each trace owns its call list. The collector waits for all three requests before counting responses and advancing the step. Results stay in route order even if payments finish first. Each route still follows a single chain in one local process. For Local HTTP the model receives only the question and derived facts. Trace IDs, individual timings and raw spans stay local.
 
 ## Where do the numbers come from?
 
 Under **Error rates**, click any chart or move the slider with the arrow keys to compare the same interval across all services. The right column shows the selected error rate and failed requests divided by total requests. The cursor starts at the leading alert’s onset or the final interval when healthy. Telemetry means measurements of running software. Tracewell simulates those measurements in Python for the built-in scenarios. In the payments example, 157 of 845 requests fail at minute 45, giving an error rate of 18.58%. The peak in the headline can occur later.
 
 The API returns a `source` of `simulation`, `http` or `warehouse`. Imported records can themselves be synthetic. The `sample` shows the leading suspect at alert onset, or the latest minute of the first complete service when no alert fires. It is null when every service has missing data.
+
+## Verified answers for Local HTTP
+
+With a model configured, ask “Did cart fail?” during the inventory experiment. The recorded answer is 0 failures in 60 cart requests, despite 5 failures in 60 search requests. Tracewell reconciles the capture and constructs a small set of facts covering route counts, failure steps, an example path and the leading suspect. The model selects fact keys. Tracewell renders the selected observations itself. Unknown keys, extra prose, empty selections or incomplete trace evidence produce an explicit abstention. A connection error falls back to the rule-based summary.
+
+The model can still select an irrelevant fact. This constraint only covers the local HTTP lab. Simulated and warehouse questions retain the free-text adapter. Run `python3 -m unittest test_grounding` for real loopback traffic and scripted model responses, including a fabricated cart outage with a valid service citation.
 
 ## Enable model questions
 

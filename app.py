@@ -4,7 +4,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from analyst import explain
+from analyst import explain, explain_lab
 from pipeline import GRAPH, connect, correlate_lab, ingest, latest_report, replay
 
 
@@ -26,7 +26,8 @@ def run(scenario, question, path=None, lab=None, traces=None):
         source = {"warehouse": "warehouse", "local": "http"}.get(scenario, "simulation")
         return dict(**report, source=source,
                     traces=(traces or []) if scenario == "local" else [],
-                    brief=explain(report, question))
+                    brief=(explain_lab(report, traces, question) if scenario == "local"
+                           else explain(report, question)))
     finally:
         db.close()
 
