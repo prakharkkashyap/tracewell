@@ -99,6 +99,13 @@ summary{gap:12px;font-size:14px}
 .metadata summary{padding:8px 0;font-size:14px}
 .metadata p{margin:0;white-space:pre-line}
 #tracePanel h2{margin-right:auto}
+#routes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:16px}
+#routes button{display:grid;gap:5px;background:#f6f6f6;color:#151515;border:1px solid transparent;padding:14px;text-align:left;overflow-wrap:anywhere;font-weight:600}
+#routes button:hover{background:#eee}
+#routes button[aria-pressed=true]{border-color:#111;background:white}
+#routes small{font-weight:400;color:#555}
+#routes .errors{color:#a43418;font-weight:500}
+@media(max-width:540px){#routes button{padding:10px 6px;font-size:14px}#routes small{font-size:12px}}
 #traceCount,#comparison{color:#555;font-size:15px}
 figure{border-radius:12px;overflow:hidden}
 #map{max-height:310px}
@@ -142,6 +149,7 @@ figure{border-radius:12px;overflow:hidden}
 <div class="section-head"><h2>Request traces</h2>
 <select id="traceFilter" aria-label="Filter requests"><option value="all">All requests</option><option value="failed">Failures only</option><option value="step" id="stepOption">Selected step</option></select>
 <select id="traceChoice" aria-label="Choose a captured request"></select></div>
+<div id="routes" role="group" aria-label="Filter by route across the capture"></div>
 <p id="traceCount"></p>
 <div aria-live="polite"><p id="comparison"></p><div id="columns"></div><ol id="hops"></ol><p id="traceFinding"></p></div>
 <details class="metadata"><summary>Trace details</summary><p id="traceId"></p></details>
@@ -187,22 +195,55 @@ function showTraces(traces,selectStep){
  const failures=traces.filter(t=>t.spans[0].status>=500)
  let step=null
  const filter=el('#traceFilter')
+ const routes=el('#routes')
+ routes.replaceChildren()
+ filter.querySelectorAll('[data-route]').forEach(option=>option.remove())
+ const groups=new Map()
+ for(const t of traces){
+   if(!groups.has(t.route))groups.set(t.route,[])
+   groups.get(t.route).push(t)
+ }
+ const buttons=new Map()
+ for(const [route,requests] of groups){
+   const key='route:'+route
+   const option=add(filter,'option',route)
+   option.value=key
+   option.dataset.route=route
+   const button=add(routes,'button',route)
+   buttons.set(key,button)
+   const failed=requests.filter(t=>t.spans[0].status>=500)
+   const count=add(button,'small',failed.length+' of '+requests.length+' failed')
+   if(failed.length)count.className='errors'
+   button.onclick=event=>{
+     filter.value=filter.value===key?'all':key
+     filter.onchange(event)
+   }
+ }
  filter.querySelector('[value=failed]').disabled=!failures.length
  filter.value=failures.length?'failed':'all'
  filter.onchange=event=>{
    const selected=choice.value
    const scoped=filter.value==='step'
-   const group=scoped?traces.filter(t=>t.step===step):traces
+   for(const [key,button] of buttons)button.setAttribute('aria-pressed',String(filter.value===key))
+   const route=filter.selectedOptions[0].dataset.route
+   const group=route?groups.get(route):scoped?traces.filter(t=>t.step===step):traces
    const errors=group.filter(t=>t.spans[0].status>=500)
+   el('#traceCount').hidden=Boolean(route)
    el('#traceCount').textContent=errors.length+' of '+group.length+' gateway requests failed'+(scoped?' at step '+step:'')+'.'
    choice.replaceChildren()
    traces.forEach((t,i)=>{
+     if(route && t.route!==route)return
      if(scoped && t.step!==step)return
      if(filter.value==='failed' && t.spans[0].status<500)return
      const option=add(choice,'option','Step '+t.step+' · '+t.route+' · HTTP '+t.spans[0].status)
      option.value=String(i)
    })
    if(selected && Array.from(choice.options).some(o=>o.value===selected))choice.value=selected
+   else if(route){
+     const previous=traces[Number(selected)]
+     const match=group.find(t=>t.step===previous?.step) || errors[0] || group[0]
+     choice.value=String(traces.indexOf(match))
+   }
    else if(scoped && errors.length)choice.value=String(traces.indexOf(errors[0]))
    choice.onchange(event)
  }

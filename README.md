@@ -61,6 +61,10 @@ Restart with `python3 app.py --http-lab inventory`. At step 45 compare **/search
 
 This rule applies only to the local lab. It checks unique IDs, parent links, dependency edges and per-service counts against the recorded window. All failed gateway paths must agree on one alerted leaf returning 503 behind 502 callers. Missing calls, broken links or disagreement leave the aggregate ranking unchanged. The leading alert's `failed_paths` records the supporting count. This is evidence within the scripted lab, not proof of a production root cause. Run `python3 -m unittest test_http_lab.LocalTraffic.test_partial_inventory_outage` to compare both rankings.
 
+### Compare routes at the same step
+
+In **Request traces**, each route shows failed gateway requests over the entire capture, even when a step filter is active. In the inventory experiment, **/search** has 5 failures in 60 requests and **/cart** has none. Select **/cart** at step 45 to inspect the successful inventory call, then **/search** to see its 503 at that same step. Selecting a route replaces the current filter and lists its 60 requests. Select it again to restore all requests. If the route lacks the selected step, the first failure or first available request is shown. These counts describe the scripted workload only.
+
 ### Follow one request through the system
 
 In **Error rates**, select step 45 and use **View 3 requests at step 45**. The list narrows from 180 calls to the three gateway requests at that step, with the failed payment selected. Switch to the cart request to check whether checkout still served other traffic. The comparison still searches the full capture for a later success. While the step filter is active, moving the chart slider updates the list. Choose **All requests** or **Failures only** to release the filter. This shortcut requires a local HTTP capture.
