@@ -1,6 +1,7 @@
 import argparse
 import json
 import sys
+from threading import Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -32,6 +33,27 @@ def run(scenario, question, path=None, lab=None, traces=None):
         db.close()
 
 
+class Lab:
+    """One complete snapshot at a time, shared by local dashboard tabs."""
+
+    def __init__(self, fault):
+        self.lock = Lock()
+        self.refresh(fault, 5)
+
+    def refresh(self, fault, duration):
+        from http_lab import capture
+        if not self.lock.acquire(blocking=False):
+            raise BlockingIOError("experiment in progress")
+        try:
+            traces = []
+            rows = capture(fault, duration=duration, traces=traces)
+            info = dict(fault=fault, duration=duration, id=traces[0]["id"])
+            self.snapshot = (rows, traces, info)
+            return self.snapshot
+        finally:
+            self.lock.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     def send(self, data, mime):
         self.send_response(200)
@@ -52,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if (self.path != "/api/investigate" or not 0<size<=4096 or
+            if (self.path not in ("/api/investigate", "/api/experiment") or not 0<size<=4096 or
                     self.headers.get("Content-Type") != "application/json" or
                     self.headers.get("Host") not in ("localhost:8765","127.0.0.1:8765")):
                 raise ValueError
@@ -60,7 +82,23 @@ class Handler(BaseHTTPRequestHandler):
             q = body["question"]
             if not isinstance(q,str) or not 0<len(q)<=500:
                 raise ValueError
-            data = run(body["scenario"], q, self.server.path, self.server.lab, self.server.traces)
+            lab = self.server.lab
+            scenario = body["scenario"]
+            if self.path == "/api/experiment":
+                if not lab or scenario != "local":
+                    raise ValueError
+                snapshot = lab.refresh(body["fault"], body["duration"])
+            elif scenario == "local" and lab:
+                snapshot = lab.snapshot
+            else:
+                snapshot = (None, None, None)
+            rows, traces, info = snapshot
+            data = run(scenario, q, self.server.path, rows, traces)
+            data["experiment"] = info
+        except BlockingIOError:
+            return self.send_error(409)
+        except (OSError, RuntimeError):
+            return self.send_error(503)
         except (ValueError, TypeError, KeyError):
             return self.send_error(400)
         self.send(json.dumps(data).encode(), "application/json")
@@ -82,10 +120,6 @@ if __name__ == "__main__":
     else:
         server = ThreadingHTTPServer(("127.0.0.1",8765), Handler)
         server.path = args.db
-        server.lab = None
-        server.traces = []
-        if args.http_lab:
-            from http_lab import capture
-            server.lab = capture(args.http_lab, traces=server.traces)
+        server.lab = Lab(args.http_lab) if args.http_lab else None
         print("http://127.0.0.1:8765", flush=True)
         server.serve_forever()

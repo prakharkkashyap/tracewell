@@ -11,7 +11,9 @@ from uuid import uuid4
 from pipeline import GRAPH
 
 
-def capture(fault, *, traces=None):
+def capture(fault, *, traces=None, duration=5):
+    if type(duration) is not int or duration not in (3, 5, 10):
+        raise ValueError("invalid duration")
     if fault not in ("payments", "inventory", "healthy"):
         raise ValueError("unknown experiment")
     ports = {}
@@ -65,7 +67,7 @@ def capture(fault, *, traces=None):
             elif name in ("checkout", "search"):
                 if downstream("inventory") >= 500:
                     status = 502
-            elif name == fault and 45 <= trace["step"] < 50 and (
+            elif name == fault and 45 <= trace["step"] < 45 + duration and (
                     name == "payments" or route == "/search"):
                 status = 503
             self.send_response(status)

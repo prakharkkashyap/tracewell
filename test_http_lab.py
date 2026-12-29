@@ -102,3 +102,23 @@ class LocalTraffic(unittest.TestCase):
         traces[135]["spans"][2]["parent"] = "broken"
         self.assertEqual(run("local", "?", lab=rows, traces=traces)["alerts"],
                          baseline["alerts"])
+
+    def test_experiment_snapshot_is_atomic(self):
+        from app import Lab
+        lab = Lab("healthy")
+        original = lab.snapshot
+        for fault, duration in [("unknown", 5), ("payments", True), ("payments", 100)]:
+            with self.assertRaises(ValueError):
+                lab.refresh(fault, duration)
+            self.assertIs(lab.snapshot, original)
+        with lab.lock, self.assertRaises(BlockingIOError):
+            lab.refresh("inventory", 3)
+        with patch("http_lab.capture", side_effect=TimeoutError):
+            with self.assertRaises(TimeoutError):
+                lab.refresh("payments", 3)
+        self.assertIs(lab.snapshot, original)
+        rows, traces, info = lab.refresh("inventory", 10)
+        self.assertNotEqual(info["id"], original[2]["id"])
+        report = run("local", "?", lab=rows, traces=traces)
+        self.assertEqual(report["alerts"][0]["failed_paths"], 10)
+        self.assertEqual(report["series"]["inventory"][54:56], [50, 0])

@@ -119,6 +119,17 @@ figure{border-radius:12px;overflow:hidden}
 #hops li{font-size:14px}
 #tracePanel .section-head{gap:8px}
 }
+#labBar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:22px 0;border-bottom:1px solid #ddd}
+#labBar h2{font-size:21px;margin-right:auto}
+#labBar label{margin:0;color:#555}
+#labBar select{background:#f2f2f2;border-radius:8px;color:#111;text-transform:none}
+#labBar button{padding:11px 18px;font-size:15px}
+#result{font-size:14px;color:#555;margin-top:18px;font-variant-numeric:tabular-nums}
+@media(max-width:800px){
+#labBar{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+#labBar h2,#labBar button{grid-column:1/-1}
+#labBar select{display:block;margin:5px 0 0;width:100%;padding:10px 6px}
+}
 </style>
 <header><nav class="wrap"><strong>Tracewell</strong>
 <a href="#rates">Error rates</a><a href="#tracePanel" hidden>Traces</a><a href="#brief">Brief</a><a href="#evidence">Evidence</a>
@@ -126,6 +137,13 @@ figure{border-radius:12px;overflow:hidden}
 </nav></header>
 <main>
 <div class="wrap">
+<div id="labBar" hidden>
+<h2>Fault lab</h2>
+<label>Experiment<select id="fault"><option value="healthy">Healthy control</option><option value="payments">Payments</option><option value="inventory">Inventory</option></select></label>
+<label>Duration<select id="duration"><option value="3">3 steps</option><option value="5" selected>5 steps</option><option value="10">10 steps</option></select></label>
+<button id="launch" type="button">Run experiment →</button>
+</div>
+<div id="result" role="status" hidden></div>
 <div id="warning" role="status"></div>
 <button id="retry" hidden>Retry</button></div><div id="report" hidden><div class="wrap"><div class="hero">
 <div>
@@ -322,8 +340,31 @@ function showTraces(traces,selectStep){
    }
  }
 }
+let previous=null
+const fault=el('#fault'), duration=el('#duration'), launch=el('#launch')
+fault.onchange=()=>{duration.disabled=fault.value==='healthy'}
+function showExperiment(info,traces,ran){
+ const result=el('#result')
+ if(!info)return
+ fault.value=info.fault
+ duration.value=String(info.duration)
+ const failed=traces.filter(t=>t.spans[0].status>=500).length
+ const name=info.fault==='healthy'?'Healthy control':title(info.fault)+' · '+info.duration+' steps'
+ let summary='Last run · '+name+' · '+failed+' of '+traces.length+' requests failed'
+ if(ran && previous && previous.id!==info.id){
+   const delta=failed-previous.failed
+   summary+=' · '+(delta===0?'No change':Math.abs(delta)+(delta>0?' more':' fewer')+' failures')+' vs '+previous.name
+ }
+ result.textContent=summary
+ result.hidden=false
+ previous={name,failed,id:info.id}
+}
 async function update(event){
  event?.preventDefault()
+ const ran=event?.currentTarget===launch
+ el('#labBar').hidden=source.value!=='local'
+ el('#result').hidden=true
+ launch.disabled=fault.disabled=duration.disabled=true
  source.disabled=el('form button').disabled=true
  el('#retry').hidden=true
  const asking=event?.type==='submit'
@@ -331,13 +372,15 @@ async function update(event){
  el('nav').classList.add('busy')
  if(!asking)showTraces([])
  el('#warning').classList.remove('historical')
- el('#warning').textContent='Analyzing…'
+ el('#warning').textContent=ran?'Running 180 local requests…':'Analyzing…'
  if(asking)el('#mode').textContent='Analyzing…'
  try{
- const r=await fetch('/api/investigate',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({scenario:source.value,question:el('form input').value})})
+ const r=await fetch(ran?'/api/experiment':'/api/investigate',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({scenario:source.value,fault:fault.value,duration:Number(duration.value),question:el('form input').value})})
+ if(r.status===409)throw Error('busy')
  if(!r.ok)throw Error()
- const {alerts,series,brief,missing,end,latest,sample,counts,source:kind,traces=[]}=await r.json()
+ const {alerts,series,brief,missing,end,latest,sample,counts,source:kind,traces=[],experiment}=await r.json()
+ showExperiment(experiment,traces,ran)
  const setTraceStep=showTraces(traces,step=>inspect(step-end+59))
  const historical=latest>end
  const warnings=[]
@@ -442,11 +485,12 @@ async function update(event){
  }
  el('#report').hidden=false
  el('nav').classList.remove('busy')
- }catch{if(asking)el('#mode').textContent='Request failed · Previous answer shown'
- else el('#retry').hidden=false;
- el('#warning').textContent='Request failed. Check the local server and retry.'}
- finally{source.disabled=el('form button').disabled=false}
+ }catch(error){if(asking)el('#mode').textContent='Request failed · Previous answer shown'
+ else el('#retry').hidden=ran;
+ el('#warning').textContent=error.message==='busy'?'Another experiment is running. Try again shortly.':ran?'Experiment failed. Run again to retry.':'Request failed. Check the local server and retry.'}
+ finally{launch.disabled=fault.disabled=source.disabled=el('form button').disabled=false;fault.onchange()}
 }
+launch.onclick=update
 el("#retry").onclick=update
 source.onchange=el('form').onsubmit=update;update()
 </script></html>

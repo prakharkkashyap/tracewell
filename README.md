@@ -47,7 +47,22 @@ During steps 45–49 the payments handler deliberately returns 503. Expand **Evi
 | Gateway | 1 / 3 | 502 |
 | Search and inventory | 0 / 3 combined | None |
 
-All recover at step 50. Restart with `python3 app.py --http-lab healthy` for a control with no alerts. Run without flags for the original offline simulator.
+The default five-step outage ends at step 50. Run without flags for the original offline simulator.
+
+### Run a controlled experiment from the dashboard
+
+With **Local HTTP** selected, use **Fault lab** to change the fault without restarting the server. Select **Run experiment** after each change.
+
+| Experiment | Duration | Failed gateway requests | First successful step after failure |
+|---|---|---|---|
+| Healthy control | Disabled | 0 of 180 | No outage |
+| Inventory | 10 steps | 10 of 180 | 55 |
+| Inventory | 3 steps | 3 of 180 | 48 |
+| Payments | 5 steps | 5 of 180 | 50 |
+
+Each run starts a fresh set of loopback services. Faults start at step 45. The duration counts request rounds, not seconds. The result line compares failures with the last capture viewed in this tab. Regular investigation requests reuse the latest snapshot. All tabs share the server snapshot, which is replaced only once a capture completes. Previous traces are not archived.
+
+The lab is opt-in via `--http-lab`. A JSON POST to `/api/experiment` accepts `{"scenario":"local","fault":"inventory","duration":10,"question":"What failed?"}`. Faults are restricted to payments, inventory or healthy, and durations to 3, 5 or 10. A concurrent capture returns HTTP 409. Only internal loopback targets are used for fault injection. Configured model requests follow the analyst settings below.
 
 The HTTP traffic is real and the workload is scripted. Steps run back to back, so the API's `minute` field denotes a step for this source. All three alerts begin together. The aggregate ranker uses peak rate to break this tie. Local HTTP captures can also use linked response codes. It cannot establish causation from timing alone. The runbook checks are suggestions, not measurements of an external payment provider.
 
@@ -57,7 +72,7 @@ Run `python3 -m unittest test_http_lab.LocalTraffic.test_three_gateway_handlers_
 
 ### When the highest error rate points to the wrong service
 
-Restart with `python3 app.py --http-lab inventory`. At step 45 compare **/search** and **/cart**. Inventory returns 503 only for search traffic during steps 45–49. Search fails on every call, while inventory fails on one of two. Peak rate alone ranks search first. The five failed chains all show gateway 502 → search 502 → inventory 503, so the trace-aware ranking promotes inventory. Step 50 shows the next successful search.
+Select **Inventory** and **5 steps** in the fault lab and run the experiment. At step 45 compare **/search** and **/cart**. Inventory returns 503 only for search traffic during steps 45–49. Search fails on every call, while inventory fails on one of two. Peak rate alone ranks search first. The five failed chains all show gateway 502 → search 502 → inventory 503, so the trace-aware ranking promotes inventory. Step 50 shows the next successful search.
 
 This rule applies only to the local lab. It checks unique IDs, parent links, dependency edges and per-service counts against the recorded window. All failed gateway paths must agree on one alerted leaf returning 503 behind 502 callers. Missing calls, broken links or disagreement leave the aggregate ranking unchanged. The leading alert's `failed_paths` records the supporting count. This is evidence within the scripted lab, not proof of a production root cause. Run `python3 -m unittest test_http_lab.LocalTraffic.test_partial_inventory_outage` to compare both rankings.
 
@@ -165,4 +180,4 @@ Designed for a single local operator. Keep the development server on loopback. T
 
 ### Browser regression check
 
-With Chrome and Playwright available, start the payments HTTP lab on port 8765. Run `node test_traces.cjs` in a second terminal to verify keyboard filtering, comparison and scenario switching at desktop and phone widths.
+Run `node test_experiments.cjs` to exercise all three experiments on a disposable payments lab. This replaces the snapshot and ends on a five-step payments run. With Chrome and Playwright available, start the payments HTTP lab on port 8765. Run `node test_traces.cjs` in a second terminal to verify keyboard filtering, comparison and scenario switching at desktop and phone widths.
