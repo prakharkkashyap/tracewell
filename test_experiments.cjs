@@ -12,7 +12,9 @@ async function main(){
       await result.waitFor()
       for(const [fault,duration,expected] of [
         ['healthy',0,'0 of 180'],['inventory',10,'10 more failures'],
-        ['inventory',3,'7 fewer failures'],['payments',5,'2 more failures']
+        ['inventory',3,'7 fewer failures'],['inventory',5,'2 more failures'],
+        ['payments',5,'/search 5 → 0 · /pay 0 → 5'],
+        ['payments',5,'Same failure count by route']
       ]){
         await page.selectOption('#fault',fault)
         assert.equal(await page.locator('#duration').isDisabled(),!duration)
@@ -23,6 +25,7 @@ async function main(){
         assert.equal(response.status(),200)
         await result.waitFor()
         assert((await result.innerText()).includes(expected))
+        if(expected.startsWith('Same'))assert(!(await result.innerText()).includes('→'))
         assert.equal((await response.json()).traces.filter(t=>t.spans[0].status>=500).length,duration)
         assert.equal(await page.locator('#headline').innerText(),duration?fault[0].toUpperCase()+fault.slice(1):'All clear')
         if(duration)assert((await page.locator('#comparison').innerText()).includes('Step '+(45+duration)))

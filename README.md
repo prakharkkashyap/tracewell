@@ -60,7 +60,7 @@ With **Local HTTP** selected, use **Fault lab** to change the fault without rest
 | Inventory | 3 steps | 3 of 180 | 48 |
 | Payments | 5 steps | 5 of 180 | 50 |
 
-Each run starts a fresh set of loopback services. Faults start at step 45. The duration counts request rounds, not seconds. The result line compares failures with the last capture viewed in this tab. Regular investigation requests reuse the latest snapshot. All tabs share the server snapshot, which is replaced only once a capture completes. Previous traces are not archived.
+Each run starts a fresh set of loopback services. Faults start at step 45. The duration counts request rounds, not seconds. Each new run compares gateway failures with the last capture viewed in this tab. Try Inventory for 5 steps, then Payments for 5. Both runs have 5 failures in 180 requests, but the comparison shows `/search 5 → 0` and `/pay 0 → 5`. Only changed routes appear. Counts do not compare latency or individual request IDs. Reloading clears the comparison. Regular investigation requests reuse the latest snapshot. All tabs share the server snapshot, which is replaced only once a capture completes. Previous traces are not archived.
 
 The lab is opt-in via `--http-lab`. A JSON POST to `/api/experiment` accepts `{"scenario":"local","fault":"inventory","duration":10,"question":"What failed?"}`. Faults are restricted to payments, inventory or healthy, and durations to 3, 5 or 10. A concurrent capture returns HTTP 409. Only internal loopback targets are used for fault injection. Configured model requests follow the analyst settings below.
 

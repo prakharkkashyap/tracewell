@@ -124,7 +124,7 @@ figure{border-radius:12px;overflow:hidden}
 #labBar label{margin:0;color:#555}
 #labBar select{background:#f2f2f2;border-radius:8px;color:#111;text-transform:none}
 #labBar button{padding:11px 18px;font-size:15px}
-#result{font-size:14px;color:#555;margin-top:18px;font-variant-numeric:tabular-nums}
+#result{white-space:pre-line;line-height:1.6;font-size:14px;color:#555;margin-top:18px;font-variant-numeric:tabular-nums}
 @media(max-width:800px){
 #labBar{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
 #labBar h2,#labBar button{grid-column:1/-1}
@@ -348,16 +348,29 @@ function showExperiment(info,traces,ran){
  if(!info)return
  fault.value=info.fault
  duration.value=String(info.duration)
- const failed=traces.filter(t=>t.spans[0].status>=500).length
+ const failures=traces.filter(t=>t.spans[0].status>=500)
+ const failed=failures.length
+ const routes=new Map()
+ for(const {route} of failures)routes.set(route,(routes.get(route)||0)+1)
  const name=info.fault==='healthy'?'Healthy control':title(info.fault)+' · '+info.duration+' steps'
  let summary='Last run · '+name+' · '+failed+' of '+traces.length+' requests failed'
  if(ran && previous && previous.id!==info.id){
    const delta=failed-previous.failed
-   summary+=' · '+(delta===0?'No change':Math.abs(delta)+(delta>0?' more':' fewer')+' failures')+' vs '+previous.name
+   const changes=[]
+   for(const route of new Set([...previous.routes.keys(),...routes.keys()])){
+     const before=previous.routes.get(route)||0, after=routes.get(route)||0
+     if(before!==after)changes.push(route+' '+before+' → '+after)
+   }
+   const comparison=delta ? Math.abs(delta)+(delta>0?' more':' fewer')+(Math.abs(delta)===1?' failure':' failures')
+     : changes.length?'Same total, different routes':'Same failure count by route'
+   summary+='\n'+comparison+' vs '+previous.name
+   if(changes.length)summary+='\nFailures by route · '+changes.join(' · ')
+ }else if(previous?.id===info.id){
+   summary=previous.summary
  }
  result.textContent=summary
  result.hidden=false
- previous={name,failed,id:info.id}
+ previous={name,failed,routes,summary,id:info.id}
 }
 async function update(event){
  event?.preventDefault()
