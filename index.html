@@ -418,11 +418,11 @@ async function update(event){
  body:JSON.stringify({scenario:source.value,fault:fault.value,duration:Number(duration.value),question:el('form input').value})})
  if(r.status===409)throw Error('busy')
  if(!r.ok)throw Error()
- const {alerts,series,brief,missing,end,latest,sample,counts,source:kind,traces=[],experiment}=await r.json()
+ const {alerts,pending=[],series,brief,missing,end,latest,sample,counts,source:kind,traces=[],experiment}=await r.json()
  showExperiment(experiment,traces,ran)
  const setTraceStep=showTraces(traces,step=>inspect(step-end+59))
  const historical=latest>end
- const warnings=[]
+ const warnings=pending.map(p=>title(p.service)+' · Elevated errors since '+(kind==='http'?'step ':'minute ')+p.onset+' ('+p.readings+' of 3 readings). Awaiting confirmation.')
  if(historical)warnings.push('Showing minutes '+(end-59)+'–'+end+'. Newer data through minute '+latest+' is incomplete.')
  if(missing.length)warnings.push('Missing readings · '+missing.join(', '))
  el('#warning').textContent=warnings.join(' ')
@@ -442,12 +442,13 @@ async function update(event){
  show('brief',!!first)
  show('evidence',!!first)
  show('tracePanel',!!traces.length)
- el('.dot').style.background=first?'#ba431e':historical||missing.length?'#876209':'#087b53'
- el('#status').textContent=historical?'Historical window':first?'Likely origin':missing.length?'Incomplete coverage':'No sustained errors detected'
+ el('.dot').style.background=first?'#ba431e':historical||missing.length||pending.length?'#876209':'#087b53'
+ el('#status').textContent=historical?'Historical window':first?'Likely origin':pending.length?'Unconfirmed spike':missing.length?'Incomplete coverage':'No sustained errors detected'
  const n=Object.keys(series).length
- el('#headline').textContent=first?title(first.service):missing.length?'Limited data':historical?'No alerts then':'All clear'
+ el('#headline').textContent=first?title(first.service):pending.length?'Elevated errors':missing.length?'Limited data':historical?'No alerts then':'All clear'
  el('#meta').textContent=first
    ? 'The error rate crossed the threshold at '+unit.toLowerCase()+' '+first.onset+' and peaked at '+first.peak+'%. '+alerts.length+' of '+n+' services affected.'
+   : pending.length?'Check the next reading before assigning a cause.'
    : hasData?'No sustained spikes across '+n+' '+(n===1?'service':'services')+' over 60 '+unit.toLowerCase()+'s.'
    : 'No service has 60 consecutive readings. Check the imported records for gaps.'
  const primary=el('.primary')

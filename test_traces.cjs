@@ -137,6 +137,17 @@ async function main(){
       assert.match(await page.locator('#warning').innerText(),/0–59.*200/)
       assert.notEqual(await page.locator('#headline').innerText(),'All clear')
       assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true)
+      await page.unroute('**/api/investigate')
+      await page.route('**/api/investigate',async route=>{
+        const response=await route.fetch()
+        const data=await response.json()
+        await route.fulfill({json:{...data,pending:[{service:'payments',onset:58,readings:2}],
+          sample:{...data.sample,minute:58}}})
+      })
+      await page.selectOption('#scenario','healthy')
+      await page.getByText('Elevated errors',{exact:true}).waitFor()
+      assert.match(await page.locator('#warning').innerText(),/Payments .*minute 58 .*2 of 3/)
+      assert.equal(await page.locator('#time').innerText(),'Minute 58')
       await page.close()
     }
   } finally { await browser.close() }

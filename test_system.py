@@ -123,3 +123,34 @@ class System(unittest.TestCase):
                 self.assertFalse(report["alerts"])
             finally:
                 db.close()
+
+
+class DetectionWindow(unittest.TestCase):
+    def report(self, start, end=59, stop=None):
+        db = connect()
+        try:
+            ingest(db, (json.dumps(dict(service="payments", minute=t, requests=100,
+                                        errors=33 if start <= t and (stop is None or t < stop) else 1,
+                                        signal="")) for t in range(end+1)))
+            return investigate(db, end)
+        finally:
+            db.close()
+
+    def test_start_sweep(self):
+        for start in range(10, 58):
+            with self.subTest(start=start):
+                lead = self.report(start)["alerts"][0]
+                self.assertEqual((lead["onset"], lead["baseline"]), (start, 1))
+
+    def test_pending_then_confirmed_or_recovered(self):
+        for start in (58, 59):
+            report = self.report(start)
+            self.assertFalse(report["alerts"])
+            self.assertEqual(report["pending"][0]["onset"], start)
+            self.assertEqual(self.report(start, start+2)["alerts"][0]["onset"], start)
+        for start in (10, 41, 57):
+            report = self.report(start, stop=start+2)
+            self.assertFalse(report["alerts"] or report["pending"])
+
+    def test_history_before_visible_window(self):
+        self.assertEqual(self.report(60,119)["alerts"][0]["onset"], 60)

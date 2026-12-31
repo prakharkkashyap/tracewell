@@ -26,6 +26,8 @@ def complete(alerts, question, system=SYSTEM):
 
 def explain(report, question, generate=None):
     alerts = report["alerts"]
+    if not alerts and report.get("pending"):
+        return dict(mode="rules", answer="Elevated errors awaiting confirmation.", sources=[])
     if not alerts:
         return dict(mode="rules", answer="No sustained spike detected in complete windows.", sources=[])
     mode = "rules"

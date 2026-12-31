@@ -149,7 +149,9 @@ curl http://127.0.0.1:8765/api/investigate -H 'Content-Type: application/json' -
 
 ## How the ranking works
 
-The first 40 buckets establish a median error rate. An alert requires three consecutive buckets above the median by more than six scaled median absolute deviations, with a floor of two percentage points. The first of the three marks onset.
+For each possible onset, Tracewell uses the preceding 10–40 consecutive readings, including available history before the 60-reading chart. It holds the threshold fixed while checking three readings. Each must exceed the reference median by more than six scaled median absolute deviations or two percentage points, whichever is larger. The first crossing marks onset. One or two elevated readings at the end appear as **Elevated errors** in the dashboard and in the API’s `pending` list. Reinvestigate after importing fresh readings to confirm or clear the warning.
+
+Run `python3 -m unittest test_system.DetectionWindow` to check onsets from minute 10 through 57, late warnings at 58 and 59, recovery, and prior history. These are controlled rate changes. A complete 60-reading chart is still required per service. Without 10 preceding readings the detector cannot reliably identify an onset, and a long-running outage can become part of the baseline. Only the first sustained spike per service is ranked.
 
 For each suspect, breadth-first search counts affected callers whose onset delay equals their shortest dependency distance in minutes. More matches win, followed by earlier onset and higher post-onset peak. FTS5 ranks runbooks by service and signal terms using weighted BM25.
 

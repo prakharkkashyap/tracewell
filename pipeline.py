@@ -108,8 +108,22 @@ def latest_report(db):
         return report
 
 
+def detect_spike(history, rates):
+    """Find the first sustained rise or a still-open rise at the right edge."""
+    prior = history + rates
+    for onset in range(max(0, 10 - len(history)), len(rates)):
+        pos = len(history) + onset
+        reference = prior[max(0, pos - 40):pos]
+        base = median(reference)
+        mad = median(abs(x - base) for x in reference)
+        threshold = base + max(2, 6 * 1.4826 * mad)
+        if min(rates[onset:onset + 3]) > threshold:
+            return onset, base
+    return None
+
+
 def investigate(db, end=59):
-    alerts, series, missing = [], {}, []
+    alerts, series, missing, pending = [], {}, [], []
     windows = {}
     for service in GRAPH:
         rows = db.execute("""SELECT minute,100.0*errors/requests,signal,requests,errors FROM metrics
@@ -120,11 +134,21 @@ def investigate(db, end=59):
             continue
         windows[service] = rows
         rates = series[service] = [round(row[1], 2) for row in rows]
-        base = median(rates[:40])
-        mad = median(abs(x-base) for x in rates[:40])
-        threshold = base + max(2, 6*1.4826*mad)
-        onset = next((i for i in range(40,58) if min(rates[i:i+3]) > threshold), None)
-        if onset is None:
+        # Use only contiguous evidence preceding each candidate, including
+        # history just outside the chart. Freeze its threshold for confirmation.
+        history = []
+        for minute, rate in db.execute(
+                "SELECT minute,100.0*errors/requests FROM metrics WHERE service=? "
+                "AND minute BETWEEN ? AND ? ORDER BY minute DESC", (service,end-99,end-60)):
+            if minute != end-60-len(history):
+                break
+            history.append(round(rate, 2))
+        change = detect_spike(history[::-1], rates)
+        if change is None:
+            continue
+        onset, base = change
+        if len(rates) - onset < 3:
+            pending.append(dict(service=service, onset=rows[onset][0], readings=len(rates) - onset))
             continue
         terms = re.findall(r"[a-z]+", rows[onset][2].lower())[:8]
         query = " OR ".join(f'"{word}"' for word in [service, *terms])
@@ -139,15 +163,16 @@ def investigate(db, end=59):
     # Use the same rows as the chart, even if more data arrives during analysis.
     sample = None
     if windows:
-        service = alerts[0]["service"] if alerts else next(iter(windows))
-        minute = alerts[0]["onset"] if alerts else end
+        focus = (alerts or pending or [None])[0]
+        service = focus["service"] if focus else next(iter(windows))
+        minute = focus["onset"] if focus else end
         index = minute - (end - 59)
         _, _, _, requests, errors = windows[service][index]
         sample = dict(service=service, minute=minute, requests=requests,
                       errors=errors, rate=series[service][index])
     counts = {name: [dict(requests=r[3], errors=r[4]) for r in rows]
               for name, rows in windows.items()}
-    return dict(alerts=alerts, series=series, missing=missing, end=end,
+    return dict(alerts=alerts, pending=pending, series=series, missing=missing, end=end,
                 sample=sample, counts=counts)
 
 def reconcile_lab(report, traces):
