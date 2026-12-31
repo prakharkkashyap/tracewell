@@ -78,6 +78,8 @@ This rule applies only to the local lab. It checks unique IDs, parent links, dep
 
 ### Compare routes at the same step
 
+To open a request by ID, copy the comparison ID from **Trace details** in the payments lab. Paste just the ID into **Find trace** and press Enter. The dashboard searches the current capture locally, clears filters on a match and aligns the chart to the recovered request at step 50. An unknown ID leaves your selection intact. IDs change on each new run.
+
 In **Request traces**, each route shows failed gateway requests over the entire capture, even when a step filter is active. In the inventory experiment, **/search** has 5 failures in 60 requests and **/cart** has none. Select **/cart** at step 45 to inspect the successful inventory call, then **/search** to see its 503 at that same step. Selecting a route replaces the current filter and lists its 60 requests. Select it again to restore all requests. If the route lacks the selected step, the first failure or first available request is shown. These counts describe the scripted workload only.
 
 ### Follow one request through the system

@@ -44,6 +44,8 @@ section{padding:44px 0;border-top:1px solid #ddd;scroll-margin-top:10px}
 .row>:last-child,.axis>:last-child{text-align:right}
 .axis{padding-bottom:10px;font-size:13px}
 .axis div{display:flex;justify-content:space-between}
+.lookup{display:flex;gap:8px;margin:16px 0}
+#lookupStatus:empty{display:none}
 #traceFilter,#traceChoice{margin:0;background:#eee;border-radius:8px;text-transform:none;max-width:100%}
 #stepLink{display:inline-block;margin-top:16px;font-weight:500;padding:8px 0}
 #traceFilter{background:#111;color:white}
@@ -167,6 +169,8 @@ figure{border-radius:12px;overflow:hidden}
 <div class="section-head"><h2>Request traces</h2>
 <select id="traceFilter" aria-label="Filter requests"><option value="all">All requests</option><option value="failed">Failures only</option><option value="step" id="stepOption">Selected step</option></select>
 <select id="traceChoice" aria-label="Choose a captured request"></select></div>
+<div class="lookup"><input type="search" id="lookup" autocomplete="off" spellcheck="false" aria-label="Trace ID" placeholder="Paste full trace ID" aria-describedby="lookupStatus"><button id="findTrace">Find trace</button></div>
+<div role="status" id="lookupStatus"></div>
 <div id="routes" role="group" aria-label="Filter by route across the capture"></div>
 <p id="traceCount"></p>
 <div aria-live="polite"><p id="comparison"></p><div id="columns"></div><ol id="hops"></ol><p id="traceFinding"></p></div>
@@ -210,6 +214,28 @@ function showTraces(traces,selectStep){
  choice.onchange=null
  el('#tracePanel').hidden=!traces.length
  if(!traces.length)return
+ const lookup=el('#lookup'), statusMessage=el('#lookupStatus')
+ lookup.value=statusMessage.textContent=''
+ lookup.oninput=()=>{statusMessage.textContent=''}
+ function findTrace(){
+   const id=lookup.value.trim()
+   const index=traces.findIndex(t=>t.id===id)
+   if(index<0){
+     statusMessage.textContent=id?'No match in this capture. Check the full trace ID.':'Enter a trace ID.'
+     lookup.focus()
+     return
+   }
+   filter.value='all'
+   filter.onchange()
+   choice.value=String(index)
+   choice.dispatchEvent(new Event('change'))
+   lookup.value=statusMessage.textContent=''
+   choice.focus()
+ }
+ el('#findTrace').onclick=findTrace
+ lookup.onkeydown=e=>{
+   if(e.key==='Enter' && !e.isComposing){e.preventDefault();findTrace()}
+ }
  const failures=traces.filter(t=>t.spans[0].status>=500)
  let step=null
  const filter=el('#traceFilter')
