@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from analyst import explain, explain_lab
-from pipeline import GRAPH, connect, correlate_lab, ingest, latest_report, replay
+from pipeline import GRAPH, connect, correlate_lab, ingest, latest_report, reconcile_lab, replay
 
 
 def run(scenario, question, path=None, lab=None, traces=None):
@@ -47,6 +47,18 @@ class Lab:
         try:
             traces = []
             rows = capture(fault, duration=duration, traces=traces)
+            # Validate in isolation before changing what other tabs can read.
+            db = connect()
+            try:
+                stats = ingest(db, rows)
+                if stats["rejected"] or stats["inserted"] != 60 * len(GRAPH):
+                    raise RuntimeError("invalid lab metrics")
+                if reconcile_lab(latest_report(db), traces) is None:
+                    raise RuntimeError("inconsistent lab capture")
+            except (ValueError, TypeError, KeyError) as exc:
+                raise RuntimeError("invalid lab capture") from exc
+            finally:
+                db.close()
             info = dict(fault=fault, duration=duration, id=traces[0]["id"])
             self.snapshot = (rows, traces, info)
             return self.snapshot

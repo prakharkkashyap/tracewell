@@ -103,6 +103,36 @@ class LocalTraffic(unittest.TestCase):
         self.assertEqual(run("local", "?", lab=rows, traces=traces)["alerts"],
                          baseline["alerts"])
 
+    def test_reject_damaged_snapshot_before_publication(self):
+        from app import Lab
+        from copy import deepcopy
+        lab = Lab("healthy")
+        original = lab.snapshot
+        valid = []
+        rows = capture("payments", traces=valid)
+        for damage in ("missing", "duplicate", "timing", "counts", "parent", "conflict"):
+            def damaged(*args, traces, **kwargs):
+                traces.extend(deepcopy(valid))
+                if damage == "missing":
+                    traces.pop()
+                elif damage == "duplicate":
+                    traces[-1]["id"] = traces[0]["id"]
+                elif damage == "timing":
+                    traces[-1]["spans"][0]["duration_ms"] = float("nan")
+                elif damage == "parent":
+                    traces[-1]["spans"][1]["parent"] = None
+                elif damage == "conflict":
+                    return rows + (json.dumps(dict(json.loads(rows[0]), requests=100)),)
+                elif damage == "counts":
+                    return original[0]
+                return rows
+
+            with self.subTest(damage=damage), patch("http_lab.capture", damaged):
+                with self.assertRaises(RuntimeError):
+                    lab.refresh("payments", 5)
+                self.assertIs(lab.snapshot, original)
+        self.assertEqual(len(lab.refresh("payments", 5)[1]), 180)
+
     def test_experiment_snapshot_is_atomic(self):
         from app import Lab
         lab = Lab("healthy")

@@ -1,6 +1,7 @@
 """Minute buckets, idempotent ingestion and causal candidate ranking."""
 from collections import Counter
 import json
+import math
 import random
 import re
 import sqlite3
@@ -149,8 +150,8 @@ def investigate(db, end=59):
     return dict(alerts=alerts, series=series, missing=missing, end=end,
                 sample=sample, counts=counts)
 
-def correlate_lab(report, traces):
-    """Promote a unanimous failing leaf only after reconciling the whole capture."""
+def reconcile_lab(report, traces):
+    """Return failing leaf counts (empty for healthy), or None for invalid evidence."""
     expected = {(name, report["end"] - 59 + i): (row["requests"], row["errors"])
                 for name, rows in report["counts"].items() for i, row in enumerate(rows)}
     calls, errors, leaves = Counter(), Counter(), Counter()
@@ -162,6 +163,9 @@ def correlate_lab(report, traces):
     try:
         for trace in traces:
             spans = trace["spans"]
+            if (type(trace["step"]) is not int or not 0 <= trace["step"] < 60 or
+                    not re.fullmatch(r"[0-9a-f]{32}", trace["id"])):
+                return
             slot = (trace["step"], trace["route"])
             if slot in seen or routes[trace["route"]] != [s["service"] for s in spans]:
                 return
@@ -172,6 +176,11 @@ def correlate_lab(report, traces):
             parent = previous = None
             for span in spans:
                 name = span["service"]
+                elapsed = span["duration_ms"]
+                if (type(elapsed) not in (float, int) or not math.isfinite(elapsed)
+                        or elapsed < 0 or type(span["status"]) is not int
+                        or not re.fullmatch(r"[0-9a-f]{16}", span["id"])):
+                    return
                 if (span["parent"] != parent or span["id"] in ids or
                         (previous and name not in GRAPH[previous])):
                     return
@@ -191,7 +200,14 @@ def correlate_lab(report, traces):
                 leaves[previous] += 1
     except (KeyError, TypeError, IndexError):
         return
-    if len(leaves) != 1 or expected != {k: (n, errors[k]) for k, n in calls.items()}:
+    if len(seen) == 60 * len(routes) and expected == {k: (n, errors[k]) for k, n in calls.items()}:
+        return leaves
+
+
+def correlate_lab(report, traces):
+    """Promote a unanimous failing leaf only after reconciling the whole capture."""
+    leaves = reconcile_lab(report, traces)
+    if not leaves or len(leaves) != 1:
         return
     service, support = next(iter(leaves.items()))
     alerts = report["alerts"]
