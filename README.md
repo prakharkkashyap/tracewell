@@ -22,6 +22,19 @@ The example deliberately reads a missing file, restores it and tries again. Two 
 
 Each edge counts direct cross-service parent links. Missing parents are counted and left unlinked. Repeated IDs within a trace must agree on the displayed fields. Conflicts and cycles fail the import. Only use trusted batches that fit in memory. The report contains service names, route templates, IDs, timing and status. Keep raw exports private because they may also contain exception messages or other sensitive data. This path has no live receiver, protobuf input, dashboard integration, persistence or model calls.
 
+### Did an internal error reach the caller?
+
+With the example dependencies above, compare two overlapping requests across separate catalog and renderer processes. The renderer deliberately returns one HTTP 503. The second run retries that call. Both use loopback HTTP and propagate trace context.
+
+```sh
+.venv/bin/python examples/concurrent_http.py | python3 otlp.py
+.venv/bin/python examples/concurrent_http.py --retry | python3 otlp.py
+```
+
+Find the entry in `traces` with a positive `errorCount` (number of ERROR spans, including the root). The first run shows rootStatus ERROR and two error spans. With retry the root reports OK despite one renderer error. The other request stays OK throughout. The importer does not infer retries from timing.
+
+`deepestErrors` lists each ERROR span with no observed ERROR descendant, including parallel branches. Inspect its span ID in `spans` for timing and parent links. Missing parents or multiple roots produce an issue and null outcome and locations. Missing children can go undetected. The root reflects instrumentation, and the deepest reported error cannot establish causation. These examples export files or stdout directly without a collector.
+
 ## Run the lab
 
 Use Python 3.9+ with SQLite FTS5. No packages or keys are required for the offline demo.

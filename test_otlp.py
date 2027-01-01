@@ -39,3 +39,21 @@ class Imports(unittest.TestCase):
                        batch("a", "0", "1"), batch("a", "a", "0"), {}):
             with self.assertRaises(ValueError):
                 investigate_exports([first, second])
+
+    def test_root_outcome_and_nested_errors(self):
+        data = [batch("front", "a", "1", code=1), batch("proxy", "a", "2", "1"),
+                batch("internal", "a", "3", "2", 0), batch("store", "a", "4", "3"),
+                batch("store", "a", "5", "1", 1), batch("other", "a", "6", "1")]
+        summary = investigate_exports(reversed(data))["traces"][0]
+        self.assertEqual(summary["rootStatus"], "OK")
+        self.assertEqual(summary["errorCount"], 3)
+        self.assertEqual(summary["deepestErrors"], [
+            dict(service="store", spanId="4"*16), dict(service="other", spanId="6"*16)])
+
+    def test_unresolved_graph_abstains(self):
+        root = batch("front", "a", "1")
+        for extra in (batch("other", "a", "2"), batch("other", "a", "2", "3")):
+            summary = investigate_exports([root, extra])["traces"][0]
+            self.assertIsNone(summary["rootStatus"])
+            self.assertTrue(summary["issue"])
+            self.assertIsNone(summary["deepestErrors"])
