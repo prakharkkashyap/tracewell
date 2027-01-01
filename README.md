@@ -4,6 +4,24 @@
 
 Tracewell replays an outage across five services, ranks possible origins using timing and dependency paths, and retrieves a check for each suspect. A chat model can turn the evidence into an incident brief with links back to the measurements.
 
+## Inspect an independent OpenTelemetry export
+
+Run `python3 otlp.py < traces.jsonl` with one OTLP JSON trace request per line (a single compact request also works). This offline command uses only Python’s standard library. Each request needs `resourceSpans`, resource `service.name`, `scopeSpans[].spans`, nonzero hex trace and span IDs, positive nanosecond start/end timestamps and numeric status codes when present. Omit the parent ID for a root. The importer reads the optional `http.route` template. It has no fixed service graph, route list or timing window.
+
+Try a separate Python program that uses the OpenTelemetry SDK and never imports Tracewell. From the repo root:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install opentelemetry-sdk==1.41.1 opentelemetry-exporter-otlp-proto-common==1.41.1
+.venv/bin/python examples/document_reader.py > documents.jsonl
+python3 otlp.py < documents.jsonl
+cat documents.jsonl documents.jsonl | python3 otlp.py
+```
+
+The example deliberately reads a missing file, restores it and tries again. Two instrumented components run in one process. The SDK exports children first. Look for `["reader", "archive", 2]` in dependencies. The first trace has two ERROR spans, the next two OK spans. Replaying the file reports four duplicates and the same two calls. Status comes from instrumentation. UNSET is inconclusive. The archive span shows where an error was observed. The export alone cannot establish the file was missing or prove sustained recovery.
+
+Each edge counts direct cross-service parent links. Missing parents are counted and left unlinked. Repeated IDs within a trace must agree on the displayed fields. Conflicts and cycles fail the import. Only use trusted batches that fit in memory. The report contains service names, route templates, IDs, timing and status. Keep raw exports private because they may also contain exception messages or other sensitive data. This path has no live receiver, protobuf input, dashboard integration, persistence or model calls.
+
 ## Run the lab
 
 Use Python 3.9+ with SQLite FTS5. No packages or keys are required for the offline demo.
